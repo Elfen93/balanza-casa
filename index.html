@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>La balanza de casa</title>
+<meta name="description" content="Tareas de casa y carga mental, repartidas con justicia.">
+<meta name="theme-color" content="#ffd84d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Balanza">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: juguetona, de nevera de casa, pero honesta con los números
+   IDEA: una balanza de cocina; cada tarea es un peso que cae en el platillo de quien la hace
+   PICTURE: la balanza grande, que se inclina según el reparto real frente al objetivo
+   COLOUR and TYPE: amarillo de cocina, tinta negra, azul para X y tomate para Y; Fredoka + Nunito
+   LAYOUT: balanza y veredicto arriba, botones de tareas, fichas de cada uno, carga mental, historial y ajustes */
+:root{color-scheme:light dark;--bg:light-dark(#ffd84d,#1c1914);--paper:light-dark(#fffaf0,#24201a);--card:light-dark(#ffffff,#2e2920);--ink:light-dark(#1d1a16,#f6efe0);--muted:light-dark(#5b5246,#b9ae9a);--x:light-dark(#2f5bff,#86a2ff);--y:light-dark(#e8441f,#ff8a6b);--line:light-dark(#1d1a16,#5a5040);--soft:light-dark(#fff1b8,#3a3328)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--paper);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.big{font-family:Fredoka,Nunito,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,7vw,48px);text-wrap:balance}h2{font-size:24px;margin-bottom:14px}
+.band{padding:clamp(22px,4vw,48px) max(5vw,16px)}.wrap{max-width:1040px;margin:0 auto}
+.hero{background:var(--bg)}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.sub{color:var(--muted);font-weight:700;margin-top:6px}
+.me{border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:8px 16px;font:700 15px Nunito,sans-serif;min-height:44px;cursor:pointer}
+.me i{font-style:normal;display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.stage{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px;align-items:center;margin-top:18px}
+.fig{position:relative;height:300px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.verdict{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:20px;box-shadow:6px 6px 0 var(--line)}
+.split{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.big{font-size:52px;font-weight:700}
+.target{color:var(--muted);font-weight:700}
+.bar{display:flex;height:18px;border-radius:999px;overflow:hidden;border:2px solid var(--line);margin:12px 0 4px;position:relative;background:var(--soft)}
+.bar span{display:block;height:100%}.bar .mark{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink);border-radius:2px}
+.msg{font-weight:700;font-size:17px;margin:12px 0 14px}
+.btn{border:2px solid var(--line);background:var(--ink);color:var(--paper);border-radius:14px;padding:10px 16px;min-height:44px;font:700 16px Nunito,sans-serif;cursor:pointer}
+.btn.ghost{background:var(--card);color:var(--ink)}
+.btn:focus-visible,.task:focus-visible,.me:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--x);outline-offset:2px}
+.roll{font-family:Fredoka,sans-serif;font-size:22px;font-weight:600;min-height:32px;margin-top:10px}
+.bar-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toggle{display:inline-flex;align-items:center;gap:8px;font-weight:700;cursor:pointer;border:2px solid var(--line);border-radius:999px;padding:8px 14px;min-height:44px;background:var(--card)}
+.toggle input{width:20px;height:20px;accent-color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.task{position:relative;text-align:left;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:12px 12px 10px;min-height:92px;cursor:pointer;font:inherit;box-shadow:3px 3px 0 var(--line);transition:transform .12s,box-shadow .12s}
+.task:active{transform:translate(3px,3px);box-shadow:0 0 0 var(--line)}
+.task b{display:block;font-size:16px;line-height:1.25;margin-bottom:8px}
+.tag{display:inline-block;font-size:13px;font-weight:800;border-radius:999px;padding:2px 9px;background:var(--soft)}
+.tag.c{background:var(--ink);color:var(--paper)}
+.min{float:right;font-size:13px;color:var(--muted);font-weight:700;white-space:nowrap}
+.people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.pc{border:2px solid var(--line);border-radius:20px;padding:16px;background:var(--card)}
+.pc h3{font-size:24px;display:flex;align-items:center;gap:8px}.pc h3 i{width:16px;height:16px;border-radius:50%;display:inline-block}
+.lvl{font-weight:800;color:var(--muted);margin:4px 0 10px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stats div{background:var(--soft);border-radius:12px;padding:8px}.stats strong{display:block;font-family:Fredoka,sans-serif;font-size:24px;white-space:nowrap}.stats small{font-size:13px;color:var(--muted);font-weight:700}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.badges span{border:2px dashed var(--line);border-radius:999px;padding:2px 10px;font-size:13px;font-weight:800}
+.mental{border:2px solid var(--line);border-radius:20px;padding:16px;background:var(--card)}
+.note{color:var(--muted);font-size:14px}
+.hist{list-style:none;margin:0;padding:0;border-top:2px solid var(--line)}
+.hist li{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 30%,transparent)}
+.hist .who{width:12px;height:12px;border-radius:50%;flex:none}.hist .what{flex:1}.hist time{color:var(--muted);font-size:14px;white-space:nowrap}
+.x{border:0;background:none;color:var(--muted);font:700 14px Nunito,sans-serif;min-height:44px;padding:0 8px;cursor:pointer;text-decoration:underline}
+details{border:2px solid var(--line);border-radius:20px;padding:4px 16px;background:var(--card)}
+summary{font-family:Fredoka,sans-serif;font-size:22px;font-weight:600;padding:12px 0;cursor:pointer;min-height:44px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;align-items:end;margin:10px 0 16px}
+label{font-weight:700;font-size:14px;display:grid;gap:4px}
+input,select{font:16px Nunito,sans-serif;border:2px solid var(--line);border-radius:12px;padding:9px 10px;background:var(--paper);color:var(--ink);min-height:44px;width:100%}
+input[type=range]{padding:0;border:0;accent-color:var(--x)}
+.tl{list-style:none;padding:0;margin:0 0 12px}.tl li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 25%,transparent)}.tl li span{flex:1}
+.modal{position:fixed;inset:0;background:color-mix(in srgb,var(--ink) 55%,transparent);display:grid;place-items:center;padding:20px;z-index:10}
+.modal>div{background:var(--paper);border:2px solid var(--line);border-radius:24px;padding:24px;max-width:420px;width:100%;box-shadow:8px 8px 0 var(--line);text-align:center}
+.modal .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:18px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:14px;font-weight:700;z-index:11;max-width:92vw}
+.conf{position:fixed;width:10px;height:14px;top:-20px;z-index:12;animation:fall 1.1s ease-in forwards;pointer-events:none}
+@keyframes fall{to{transform:translateY(105vh) rotate(540deg)}}
+@keyframes swing{0%{transform:rotate(-4deg)}50%{transform:rotate(3deg)}100%{transform:rotate(0)}}
+#beam{transform-origin:200px 70px;animation:swing 1.2s ease-out}
+@media(prefers-reduced-motion:reduce){#beam,.conf{animation:none}.task{transition:none}}
+@media(max-width:700px){.stage{grid-template-columns:1fr}.fig{height:240px}}
+@media(max-width:600px){.people{grid-template-columns:1fr}.big{font-size:42px}}
+
+.welcome{min-height:100vh;min-height:100dvh;background:var(--bg);display:grid;place-items:center;padding:24px}
+.welcome .box{max-width:460px;width:100%}
+.welcome .fig{height:220px;margin:8px 0 12px}
+.welcome p{font-size:17px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:20px;box-shadow:6px 6px 0 var(--line);margin-top:16px;display:grid;gap:12px}
+.linkbox{font:14px/1.4 ui-monospace,monospace;background:var(--soft);border-radius:12px;padding:10px;overflow-wrap:anywhere}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.install{background:var(--ink);color:var(--paper);padding:12px max(5vw,16px);display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-weight:700}
+.install .x{color:var(--paper)}
+.err{color:var(--y);font-weight:800}
+.sync{font-size:13px;color:var(--muted);font-weight:700;margin-top:4px}
+</style></head>
+<body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
+<script src="supabase.js"></script>
+<script src="app.js"></script>
+</body></html>

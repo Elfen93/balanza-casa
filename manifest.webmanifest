@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "La balanza de casa",
+  "short_name": "Balanza",
+  "description": "Tareas de casa y carga mental, repartidas con justicia y con un poco de juego.",
+  "display": "standalone",
+  "scope": "./",
+  "background_color": "#ffd84d",
+  "theme_color": "#ffd84d",
+  "lang": "es",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

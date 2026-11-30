@@ -85,6 +85,105 @@ function stats() {
   r.dx = T ? r.x.m - T * S.h.target / 100 : 0;
   return r;
 }
+// ---- programadas ----
+const DOW = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const DOWL = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+const EPOCH = new Date(2026, 0, 5); // un lunes
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const dow = d => (d.getDay() + 6) % 7;
+const dayOnly = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const daysBetween = (a, b) => Math.round((dayOnly(b) - dayOnly(a)) / 864e5);
+const schedLogs = s => S.log.filter(e => e.s === s.id);
+const doneOn = (s, d) => S.log.find(e => e.s === s.id && e.d === ymd(d));
+function nextDue(s) { // solo modo 'cada'
+  const ls = schedLogs(s); const last = ls.length ? ls[ls.length - 1] : null;
+  return last ? addDays(new Date(last.d + 'T00:00:00'), s.every) : dayOnly(new Date(s.c));
+}
+function ownerOn(s, d) {
+  if (s.owner !== 'alt') return s.owner;
+  if (s.mode === 'cada') { const ls = schedLogs(s); const last = ls.length ? ls[ls.length - 1].who : 'y'; return last === 'x' ? 'y' : 'x'; }
+  const ds = [...s.days].sort(), n = daysBetween(EPOCH, d), wk = Math.floor(n / 7), r = ((n % 7) + 7) % 7;
+  const idx = wk * ds.length + ds.filter(x => x < r).length;
+  return idx % 2 ? 'y' : 'x';
+}
+function agendaFor(d) {
+  const today = dayOnly(new Date()), isToday = ymd(d) === ymd(today), out = [];
+  for (const s of S.sched || []) {
+    if (s.mode === 'dias' && s.days.includes(dow(d))) out.push({s, due: d});
+    if (s.mode === 'cada') { const due = nextDue(s); if (isToday ? due <= d || doneOn(s, d) : ymd(due) === ymd(d)) out.push({s, due, late: isToday && due < d}); }
+  }
+  return out.sort((a, b) => a.s.time.localeCompare(b.s.time));
+}
+const whenTxt = s => s.mode === 'dias' ? (s.days.length === 7 ? 'Todos los días' : [...s.days].sort().map(x => DOW[x]).join(', ')) : (s.every === 1 ? 'Cada día' : `Cada ${s.every} días`);
+const ownerTxt = o => o === 'alt' ? 'Por turnos' : o === 'xy' ? 'Juntos' : esc(S.h[o]);
+const OSAKA_TEMPLATE = [
+  {n: 'Basura normal (普通ごみ)', days: [0, 3], time: '13:30', owner: 'x', note: 'Sacarla antes de las 13:30'},
+  {n: 'Papel y ropa (古紙・衣類)', days: [0], time: '12:30', owner: 'x', note: 'Sacarlo antes de las 12:30'},
+  {n: 'Latas, botellas y PET (資源ごみ)', days: [1], time: '08:30', owner: 'y', note: 'Antes de las 8:30 (9:00 en algunos números)'},
+  {n: 'Plástico (プラスチック資源)', days: [4], time: '08:30', owner: 'y', note: 'Antes de las 8:30 (9:00 en algunos números)'}
+];
+function icsFor(who) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//La balanza de casa//ES', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:La balanza de casa'];
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z', today = dayOnly(new Date());
+  const t = s => s.replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  let n = 0;
+  for (let i = 0; i < 91; i++) {
+    const d = addDays(today, i);
+    for (const s of S.sched || []) {
+      if (s.mode !== 'dias' || !s.days.includes(dow(d))) continue;
+      const o = ownerOn(s, d); if (!(o === who || o === 'xy')) continue;
+      const [hh, mm] = s.time.split(':').map(Number), dt = ymd(d).replace(/-/g, '') + 'T' + pad(hh) + pad(mm) + '00';
+      const end = new Date(d); end.setHours(hh, mm + 15);
+      const trig = hh < 11 ? `-PT${(hh + 3) * 60 + mm}M` : '-PT60M'; // mañana temprano: aviso a las 21:00 de la víspera; si no, 1 h antes
+      lines.push('BEGIN:VEVENT', `UID:${s.id}-${ymd(d)}@balanza`, `DTSTAMP:${stamp}`, `DTSTART:${dt}`, `DTEND:${ymd(end).replace(/-/g, '')}T${pad(end.getHours())}${pad(end.getMinutes())}00`,
+        `SUMMARY:${t(s.n)}`, `DESCRIPTION:${t((s.note ? s.note + ' · ' : '') + 'La balanza de casa')}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${t(s.n)}`, `TRIGGER:${trig}`, 'END:VALARM', 'END:VEVENT');
+      n++;
+    }
+  }
+  lines.push('END:VCALENDAR');
+  return {text: lines.join('\r\n'), n};
+}
+function viewAgendaDay(label, d, items) {
+  const isToday = ymd(d) === ymd(new Date());
+  return `<div class="day"><h3>${label} <small>${DOWL[dow(d)]} ${d.getDate()}/${d.getMonth() + 1}</small></h3>${items.length ? `<ul class="ag">${items.map(({s, late}) => {
+    const o = ownerOn(s, d), dn = isToday && doneOn(s, d);
+    return `<li class="${dn ? 'done' : ''}"><span class="hr">${esc(s.time)}</span><span class="what"><b>${esc(s.n)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${late ? '<small class="err">Con retraso</small>' : ''}<span class="chip" style="--c:${o === 'xy' ? 'var(--ink)' : col(o)}">${o === 'xy' ? 'Juntos' : 'Le toca a ' + esc(S.h[o])}</span></span>${isToday ? (dn ? `<button class="x" data-del="${esc(dn.id)}">Deshacer</button>` : `<button class="btn small" data-done="${esc(s.id)}">Hecho</button>`) : ''}</li>`;
+  }).join('')}</ul>` : `<p class="note">${isToday ? 'Nada programado. Día libre de basuras.' : 'Nada programado.'}</p>`}</div>`;
+}
+function viewAgenda() {
+  const today = dayOnly(new Date()), tom = addDays(today, 1);
+  const hasSched = (S.sched || []).length;
+  return `<section class="band agenda"><div class="wrap">
+    <h2>Toca hoy</h2>
+    ${hasSched ? `<div class="days">${viewAgendaDay('Hoy', today, agendaFor(today))}${viewAgendaDay('Mañana', tom, agendaFor(tom))}</div>`
+      : `<div class="pc"><p style="margin:0 0 12px"><b>Aún no hay tareas programadas.</b> Empieza con los días de basura de Ichioka 3-chome y la app se acordará por vosotros.</p><button class="btn" data-act="tpl">Añadir días de basura de Ichioka 3</button></div>`}
+  </div></section>`;
+}
+function viewSchedSettings() {
+  return `<h3 style="font-size:20px;margin-top:18px">Tareas programadas</h3>
+    <ul class="tl">${(S.sched || []).map(s => `<li><span><b>${esc(s.n)}</b><br><small>${whenTxt(s)} · ${esc(s.time)}${s.note ? ' · ' + esc(s.note) : ''}</small></span>
+      <select data-own="${esc(s.id)}" aria-label="Quién">${['x', 'y', 'alt', 'xy'].map(o => `<option value="${o}" ${s.owner === o ? 'selected' : ''}>${ownerTxt(o)}</option>`).join('')}</select>
+      <button class="x" data-rms="${esc(s.id)}">Quitar</button></li>`).join('') || '<li><span class="note">Ninguna todavía.</span></li>'}</ul>
+    <form class="form" id="addS">
+      <label>Nombre<input id="sn" required maxlength="40" placeholder="Limpiar el baño"></label>
+      <label>Repetir<select id="sm"><option value="dias">Días fijos de la semana</option><option value="cada">Cada cierto número de días</option></select></label>
+      <fieldset class="dows" id="sdays"><legend>Días</legend>${DOW.map((d, i) => `<label><input type="checkbox" value="${i}">${d}</label>`).join('')}</fieldset>
+      <label id="severyL" hidden>Cada cuántos días<input id="se" type="number" min="1" max="90" value="7"></label>
+      <label>Hora<input id="st" type="time" value="09:00" required></label>
+      <label>Le toca a<select id="so"><option value="alt">Por turnos</option><option value="x">${esc(S.h.x)}</option><option value="y">${esc(S.h.y)}</option><option value="xy">Juntos</option></select></label>
+      <label>Minutos<input id="smin" type="number" min="1" max="300" value="10"></label>
+      <label>Tipo<select id="sk"><option value="h">Hacer</option><option value="c">Carga mental</option></select></label>
+      <label>Nota<input id="snote" maxlength="80" placeholder="Opcional"></label>
+      <button class="btn">Programar</button>
+    </form>
+    ${(S.sched || []).some(s => /ごみ|資源/.test(s.n)) ? '' : '<button class="btn ghost" data-act="tpl" style="margin-bottom:12px">Añadir días de basura de Ichioka 3</button>'}
+    <h3 style="font-size:20px;margin-top:8px">Recordatorios en el móvil</h3>
+    <p class="note">Descarga tus días programados (los próximos 3 meses) y añádelos a tu calendario: el móvil te avisará solo. Las de mañana temprano avisan la noche antes a las 21:00; el resto, 1 hora antes.</p>
+    <div class="row2" style="margin-bottom:14px"><button class="btn ghost" data-ics="x">Calendario de ${esc(S.h.x)}</button><button class="btn ghost" data-ics="y">Calendario de ${esc(S.h.y)}</button></div>`;
+}
 const fmt = m => m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0).replace('.', ',') + ' h' : m + ' min';
 
 // ---- dibujo de la balanza ----
@@ -179,7 +278,8 @@ function viewMain() {
       <div class="sync">Actualizado ${new Date(lastSync).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</div>
     </div></div>
   </div></section>
-  <section class="band"><div class="wrap">
+  ${viewAgenda()}
+  <section class="band" style="padding-top:0"><div class="wrap">
     <div class="bar-row"><h2 style="margin:0">Apunta lo que acabas de hacer</h2>
     <label class="toggle"><input type="checkbox" id="tog" ${together ? 'checked' : ''}> Lo hemos hecho juntos</label></div>
     <div class="grid">${S.tasks.map(t => `<button class="task" data-t="${esc(t.id)}"><span class="min">${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join('')}</div>
@@ -211,6 +311,7 @@ function viewMain() {
     <ul class="tl">${S.tasks.map(t => `<li><span>${esc(t.n)} · ${t.m} min · ${t.k === 'c' ? 'carga mental' : 'hacer'}${t.j ? ' · juntos' : ''}</span><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
     <form class="form" id="add"><label>Nueva tarea<input id="an" required maxlength="40" placeholder="Regar las plantas"></label><label>Minutos<input id="am" type="number" min="1" max="300" value="15" required></label><label>Tipo<select id="ak"><option value="h">Hacer</option><option value="c">Carga mental</option></select></label><label class="toggle" style="align-self:end"><input type="checkbox" id="aj"> Juntos</label><button class="btn">Añadir</button></form>
     <p class="note">Los minutos son una estimación media: cambiadlos si no os cuadran. Todo se guarda para los dos.</p>
+    ${viewSchedSettings()}
     <h3 style="font-size:20px;margin-top:18px">Invitar a tu pareja</h3>
     <div class="linkbox">${esc(inviteLink())}</div>
     <div class="row2" style="margin:10px 0 14px"><button class="btn" data-act="share">Compartir</button><button class="btn ghost" data-act="copy">Copiar</button></div>
@@ -241,9 +342,34 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act]');
+  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics]');
   if (!t) return;
   const act = t.dataset.act;
+  if (t.dataset.done) {
+    if (!me) { render(); return; }
+    const s = S.sched.find(x => x.id === t.dataset.done); if (!s) return;
+    const d = ymd(new Date()), o = ownerOn(s, new Date()), who = o === 'xy' ? 'xy' : me;
+    S.log.push({id: 'tmp', t: Date.now(), who, n: s.n, m: s.m, k: s.k, s: s.id, d});
+    confetti(); render();
+    mutate('done_schedule', {p_key: KEY, p_id: s.id, p_who: who, p_date: d}, (who !== o && o !== 'xy' ? '¡Cubriste a ' + S.h[o] + '! ' : '¡Hecho! ') + '+' + s.m + ' min');
+    return;
+  }
+  if (t.dataset.rms) { S.sched = S.sched.filter(x => x.id !== t.dataset.rms); render(); mutate('remove_schedule', {p_key: KEY, p_id: t.dataset.rms}); return; }
+  if (t.dataset.ics) {
+    const {text, n} = icsFor(t.dataset.ics);
+    if (!n) { toast('No hay días programados para ' + S.h[t.dataset.ics]); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'text/calendar'}));
+    a.download = 'balanza-' + S.h[t.dataset.ics].toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.ics'; document.body.appendChild(a); a.click(); a.remove();
+    toast(n + ' recordatorios listos para tu calendario'); return;
+  }
+  if (act === 'tpl') {
+    (async () => {
+      try { for (const s of OSAKA_TEMPLATE) await rpc('add_schedule', {p_key: KEY, p_n: s.n, p_mode: 'dias', p_days: s.days, p_every: 7, p_time: s.time, p_owner: s.owner, p_m: 5, p_k: 'h', p_note: s.note}); ping(); toast('Días de basura añadidos'); }
+      catch (er) { toast('No se ha guardado. ¿Hay conexión?'); }
+      load();
+    })();
+    return;
+  }
   if (t.dataset.me) { me = t.dataset.me; store.set('balanza-yo', me); render(); return; }
   if (act === 'who') { me = null; render(); return; }
   if (act === 'share') { share(); return; }
@@ -274,6 +400,8 @@ root.addEventListener('click', e => {
 });
 root.addEventListener('change', e => {
   if (e.target.id === 'tog') together = e.target.checked;
+  if (e.target.id === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
+  if (e.target.dataset.own) { const s = S.sched.find(x => x.id === e.target.dataset.own); if (s) s.owner = e.target.value; render(); mutate('set_schedule_owner', {p_key: KEY, p_id: e.target.dataset.own, p_owner: e.target.value}, 'Guardado'); }
   if (e.target.id === 'tg') { S.h.target = +e.target.value; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Objetivo guardado'); }
 });
 root.addEventListener('input', e => { if (e.target.id === 'tg') document.getElementById('tv').textContent = `${S.h.x} ${e.target.value}% · ${S.h.y} ${100 - e.target.value}%`; });
@@ -296,6 +424,11 @@ root.addEventListener('submit', async e => {
     history.replaceState(null, '', '?casa=' + KEY); screen = 'loading'; await load(); connectLive();
   }
   if (id === 'names') { S.h.x = v('nx') || S.h.x; S.h.y = v('ny') || S.h.y; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Nombres guardados'); }
+  if (id === 'addS') {
+    const mode = v('sm'), days = [...document.querySelectorAll('#sdays input:checked')].map(x => +x.value);
+    if (mode === 'dias' && !days.length) { toast('Elige al menos un día'); return; }
+    mutate('add_schedule', {p_key: KEY, p_n: v('sn'), p_mode: mode, p_days: days, p_every: +v('se') || 7, p_time: v('st') || '09:00', p_owner: v('so'), p_m: +v('smin') || 10, p_k: v('sk'), p_note: v('snote')}, 'Programada');
+  }
   if (id === 'add') {
     const n = v('an'), m = Math.max(1, Math.min(300, +v('am') || 15)), k = v('ak'), j = document.getElementById('aj').checked;
     if (n) mutate('add_task', {p_key: KEY, p_n: n, p_m: m, p_k: k, p_j: j}, 'Tarea añadida');

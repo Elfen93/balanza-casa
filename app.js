@@ -245,25 +245,27 @@ const fmt = m => m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0).replace('.', ',') + 
 
 // ---- dibujo de la balanza ----
 function scale(mx, my, diff, nx, ny) {
-  const a = -Math.max(-16, Math.min(16, diff * 0.5)), rad = a * Math.PI / 180;
-  const ends = {x: [200 - 140 * Math.cos(rad), 70 - 140 * Math.sin(rad)], y: [200 + 140 * Math.cos(rad), 70 + 140 * Math.sin(rad)]};
+  // Piezas dibujadas (img/): medidas en unidades de una escena de 400×300
+  const a = -Math.max(-16, Math.min(16, diff * 0.5)), rad = a * Math.PI / 180, AX = 200, AY = 70, ARM = 137.1;
+  const ends = {x: [AX - ARM * Math.cos(rad), AY - ARM * Math.sin(rad)], y: [AX + ARM * Math.cos(rad), AY + ARM * Math.sin(rad)]};
   const mins = {x: mx, y: my}, names = {x: nx, y: ny};
+  const PW = 116.6, PH = 132.2, HX = 58.6, HY = 7.2, WW = 24, WH = 29;
   const pan = w => {
-    const [ex, ey] = ends[w], by = ey + 70, n = Math.min(7, Math.ceil(mins[w] / 40));
-    let blocks = '';
+    const [ex, ey] = ends[w], px = ex - HX, py = ey - HY, n = Math.min(7, Math.ceil(mins[w] / 40));
+    let weights = '';
     for (let i = 0; i < n; i++) {
-      const bx = ex - 36 + (i % 4) * 20 + (i > 3 ? 10 : 0), byy = by - 14 - (i > 3 ? 16 : 0);
-      blocks += `<rect x="${bx.toFixed(1)}" y="${byy.toFixed(1)}" width="16" height="14" rx="3" fill="${col(w)}" stroke="var(--line)" stroke-width="2"/>`;
+      const row = i < 4 ? 0 : 1, inRow = row ? n - 4 : Math.min(n, 4), k = row ? i - 4 : i;
+      const wx = ex - (inRow * (WW + 2)) / 2 + k * (WW + 2), wy = py + PH * 0.76 - WH - row * (WH - 4);
+      weights += `<image href="img/pesa-${w === 'x' ? 'azul' : 'roja'}.webp" x="${wx.toFixed(1)}" y="${wy.toFixed(1)}" width="${WW}" height="${WH}"/>`;
     }
-    return `<path d="M${ex} ${ey} L${ex - 44} ${by} M${ex} ${ey} L${ex + 44} ${by}" stroke="var(--line)" stroke-width="2" fill="none"/>${blocks}<path d="M${ex - 54} ${by} Q${ex} ${by + 44} ${ex + 54} ${by} Z" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>${names[w] ? `<text x="${ex}" y="${by + 50}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="${names[w].length > 7 ? 15 : 18}" fill="${col(w)}" stroke="var(--bg-page)" stroke-width="5" paint-order="stroke" stroke-linejoin="round">${esc(names[w].length > 12 ? names[w].slice(0, 11) + '…' : names[w])}</text>` : ''}`;
+    const label = names[w] ? `<text x="${ex.toFixed(1)}" y="${(py + PH + 20).toFixed(1)}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="${names[w].length > 7 ? 15 : 18}" fill="${col(w)}" stroke="var(--bg-page)" stroke-width="5" paint-order="stroke" stroke-linejoin="round">${esc(names[w].length > 12 ? names[w].slice(0, 11) + '…' : names[w])}</text>` : '';
+    return `<image href="img/platillo.webp" x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${PW}" height="${PH}"/>${weights}${label}`;
   };
-  return `<svg viewBox="0 0 400 270" style="overflow:visible" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Balanza del reparto de esta semana">
-  <ellipse cx="200" cy="252" rx="90" ry="10" fill="var(--line)" opacity=".18"/>
-  <path d="M200 74 L168 248 L232 248 Z" fill="var(--card)" stroke="var(--line)" stroke-width="3" stroke-linejoin="round"/>
-  <rect x="150" y="240" width="100" height="14" rx="7" fill="var(--ink)"/>
-  <g id="beam"><line x1="${ends.x[0]}" y1="${ends.x[1]}" x2="${ends.y[0]}" y2="${ends.y[1]}" stroke="var(--ink)" stroke-width="8" stroke-linecap="round"/></g>
-  ${pan('x')}${pan('y')}
-  <circle cx="200" cy="70" r="11" fill="var(--bg)" stroke="var(--line)" stroke-width="3"/></svg>`;
+  return `<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Balanza del reparto de esta semana" style="overflow:visible">
+  <ellipse cx="200" cy="281" rx="70" ry="8" fill="var(--line)" opacity=".2"/>
+  <image href="img/pie.webp" x="136.5" y="64" width="126.9" height="215.7"/>
+  <g id="beam" transform="rotate(${a.toFixed(2)} ${AX} ${AY})"><image href="img/brazo.webp" x="45.2" y="46.6" width="309.5" height="46.9"/></g>
+  ${pan('x')}${pan('y')}</svg>`;
 }
 function verdict(r) {
   if (!r.T) return 'La balanza está vacía. Apuntad la primera tarea y empieza el juego.';

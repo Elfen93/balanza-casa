@@ -38,7 +38,7 @@ async function rpc(fn, args) {
 async function load() {
   try {
     S = await rpc('get_state', {p_key: KEY});
-    lastSync = Date.now(); loadErr = '';
+    lastSync = Date.now(); loadErr = ''; setTimeout(claimLastWeek, 0);
     if (screen === 'loading' || screen === 'welcome') screen = 'main';
   } catch (e) {
     if (/hogar_no_encontrado/.test(e.message)) { KEY = null; store.set('balanza-casa', null); screen = 'welcome'; loadErr = 'Ese enlace no corresponde a ninguna casa.'; }
@@ -188,6 +188,10 @@ function viewSettings() {
       <input type="range" id="tg" min="20" max="80" step="5" value="${T}" aria-label="Porcentaje de ${esc(S.h.x)}">
       <div class="presets">${[50, 60, 70].map(v => `<button class="btn ghost ${v === T ? 'on' : ''}" data-target="${v}">${v} / ${100 - v}</button>`).join('')}</div></div>
 
+    <div class="scard"><h2>La mascota</h2>
+      <p class="help">Vive en «La casa hoy». Se pone contenta si la casa va al día y triste si se pasa la hora de la basura, hay una tarea maldita muy vieja o la balanza se descompensa.</p>
+      <form id="pet" class="stack-form"><label><span>Nombre de la mascota</span><input id="pn" value="${esc(S.h.pet || 'Mochi')}" maxlength="16" required></label><button class="btn">Guardar nombre</button></form></div>
+
     <div class="scard"><h2>Botones de tareas</h2>
       <p class="help">Son los botones de la pantalla principal. Se pulsan al terminar algo y suman minutos a quien lo hizo.</p>
       <ul class="rows">${S.tasks.map(t => `<li><span><b>${esc(t.n)}</b><small>${t.m} min · ${t.k === 'c' ? 'Pensar' : 'Hacer'}${t.j ? ' · juntos' : ''}</small></span><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
@@ -270,6 +274,125 @@ function verdict(r) {
   return `${N(behind)} va ${t} por detrás de su parte esta semana.`;
 }
 
+// ---- juegos: tarea maldita, cartas de favor, mascota ----
+const DAY = 864e5;
+function cursed() {
+  const now = Date.now(), houseAge = S.h.c ? Math.floor((now - S.h.c) / DAY) : 0;
+  let best = null;
+  for (const t of S.tasks) {
+    if (t.m < 15) continue;
+    let last = null; for (let i = S.log.length - 1; i >= 0; i--) if (S.log[i].n === t.n && !S.log[i].s) { last = S.log[i]; break; }
+    const never = !last, age = never ? houseAge : Math.floor((now - last.t) / DAY);
+    if (age < 4) continue;
+    if (!best || age > best.age || (age === best.age && t.m > best.t.m)) best = {t, age, never};
+  }
+  return best;
+}
+function viewCursed(c) {
+  if (!c) return `<div class="game cursed calm"><span class="glabel">La tarea maldita</span><p class="gbig">Ninguna</p><p class="help">Todas las tareas se han hecho en los últimos días. La maldición duerme.</p></div>`;
+  return `<div class="game cursed"><span class="glabel">La tarea maldita</span>
+    <p class="gbig">${esc(c.t.n)}</p>
+    <p class="help">${c.never ? 'Nadie la ha hecho todavía.' : `Nadie la hace desde hace ${c.age} días.`} Quien rompa la maldición se lleva el <b>doble de minutos: ${c.t.m * 2} min</b>.</p>
+    <button class="btn" data-t="${esc(c.t.id)}">¡La hago yo!</button></div>`;
+}
+function weekSums(ws) {
+  const r = {x: 0, y: 0}, we = ws + 7 * DAY;
+  for (const e of S.log) if (e.t >= ws && e.t < we) for (const w of (e.who === 'xy' ? ['x', 'y'] : [e.who])) r[w] += e.m;
+  return r;
+}
+function earned(ws) {
+  const s = weekSums(ws), T = s.x + s.y; if (T < 60) return [];
+  const dx = s.x - T * S.h.target / 100;
+  if (Math.abs(dx) < 15 && T >= 120) return [{o: 'x', n: 1, r: 'equilibrio'}, {o: 'y', n: 1, r: 'equilibrio'}];
+  if (Math.abs(dx) >= 60) return [{o: dx > 0 ? 'x' : 'y', n: Math.min(3, Math.floor(Math.abs(dx) / 60)), r: 'ventaja'}];
+  return [];
+}
+let claimed = false, pendingUse = null;
+async function claimLastWeek() {
+  if (claimed || !S) return; claimed = true;
+  const ws = weekStart(Date.now()) - 7 * DAY, wk = ymd(new Date(ws)); let any = false;
+  for (const e of earned(ws)) {
+    if ((S.cards || []).some(c => c.w === wk && c.o === e.o)) continue;
+    try { await rpc('claim_cards', {p_key: KEY, p_week: wk, p_owner: e.o, p_count: e.n, p_reason: e.r}); any = true; } catch (er) {}
+  }
+  if (any) { ping(); await load(); toast('¡Nuevas cartas de favor de la semana pasada!'); }
+}
+function cardHTML(c, mine) {
+  const d = new Date(c.w + 'T00:00:00');
+  return `<div class="fcard" style="--c:${col(c.o)}"><span class="fsuit">${c.r === 'equilibrio' ? 'Equilibrio' : 'Favor'}</span><b>${esc(c.kind)}</b><small>Semana del ${d.getDate()}/${d.getMonth() + 1}</small>
+    ${mine ? (pendingUse === c.id ? `<button class="btn small" data-use="${esc(c.id)}">¿Seguro? Usar</button>` : `<button class="btn ghost small" data-use="${esc(c.id)}">Usar carta</button>`) : ''}</div>`;
+}
+function viewCards() {
+  const cards = S.cards || [], live = cards.filter(c => !c.u), used = cards.filter(c => c.u).sort((a, b) => b.u - a.u).slice(0, 4);
+  const now = earned(weekStart(Date.now()));
+  const preview = now.length ? (now[0].r === 'equilibrio' ? 'Si la semana acabara ahora, ganaríais <b>una carta cada uno</b> por ir equilibrados.' : `Si la semana acabara ahora, <b>${esc(S.h[now[0].o])}</b> ganaría <b>${now[0].n} carta${now[0].n > 1 ? 's' : ''}</b>.`) : 'Si la semana acabara ahora, nadie ganaría cartas.';
+  return `<section class="band" style="padding-top:0"><div class="wrap">
+    <h2>Cartas de favor</h2>
+    <p class="help">Quien hace más de su parte en una semana gana una carta por cada hora de más (máximo 3). Si la semana acaba equilibrada, ganáis una cada uno. Se reparten los lunes.</p>
+    <p class="preview">${preview}</p>
+    <div class="people">${['x', 'y'].map(w => { const mine = live.filter(c => c.o === w); return `<div class="pc"><h3><i style="background:${col(w)}"></i>${esc(S.h[w])}</h3>
+      ${mine.length ? `<div class="fcards">${mine.map(c => cardHTML(c, me === w)).join('')}</div>` : '<p class="help" style="margin:6px 0 0">Sin cartas por ahora.</p>'}</div>`; }).join('')}</div>
+    ${used.length ? `<ul class="usedlist">${used.map(c => `<li><b>${esc(S.h[c.o])}</b> usó «${esc(c.kind)}» · ${new Date(c.u).toLocaleDateString('es', {weekday: 'long', day: 'numeric'})}</li>`).join('')}</ul>` : ''}
+  </div></section>`;
+}
+function mood() {
+  const today = dayOnly(new Date()), now = new Date(), reasons = [];
+  let score = 100;
+  for (const {s, late} of agendaFor(today)) {
+    if (doneOn(s, today)) continue;
+    const [hh, mm] = s.time.split(':').map(Number), due = new Date(today); due.setHours(hh, mm);
+    if (late || (s.mode === 'dias' && now > due)) { score -= 25; reasons.push(`Se ha pasado la hora de «${s.n}»`); }
+  }
+  const c = cursed(); if (c && c.age >= 7) { score -= 15; reasons.push(`Nadie hace «${c.t.n}» desde hace ${c.age} días`); }
+  const r = stats(); if (r.T >= 60 && Math.abs(r.dx) > 120) { score -= 20; reasons.push('La balanza está muy descompensada'); }
+  const lastT = S.log.length ? S.log[S.log.length - 1].t : 0;
+  if (Date.now() - lastT > 2 * DAY) { score -= 15; reasons.push('Hace dos días que no apuntáis nada'); }
+  if (S.log.filter(e => e.t >= today.getTime()).length >= 3) score += 10;
+  score = Math.max(0, Math.min(100, score));
+  const lvl = score >= 80 ? 'feliz' : score >= 55 ? 'tranquilo' : score >= 30 ? 'triste' : 'enfadado';
+  return {score, lvl, reasons};
+}
+const MOOD_TXT = {feliz: 'Feliz', tranquilo: 'Tranquilo', triste: 'Triste', enfadado: 'Enfurruñado'};
+const HAPPY = ['¡Qué gusto de casa!', 'Todo en orden. Ronroneo.', 'Me encanta vivir aquí.', 'Casa limpia, siesta larga.'];
+function petSVG(lvl) {
+  const eyes = {
+    feliz: '<path d="M78 92 q8 -9 16 0 M126 92 q8 -9 16 0" stroke="var(--ink-fixed)" stroke-width="5" fill="none" stroke-linecap="round"/>',
+    tranquilo: '<circle cx="86" cy="92" r="6" fill="var(--ink-fixed)"/><circle cx="134" cy="92" r="6" fill="var(--ink-fixed)"/><circle cx="88" cy="90" r="2" fill="#fff"/><circle cx="136" cy="90" r="2" fill="#fff"/>',
+    triste: '<path d="M78 90 q8 8 16 0 M126 90 q8 8 16 0" stroke="var(--ink-fixed)" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M84 100 q-4 10 2 14 q6 -4 -2 -14z" fill="#7fb6ff"/>',
+    enfadado: '<path d="M76 82 l18 7 M144 82 l-18 7" stroke="var(--ink-fixed)" stroke-width="5" stroke-linecap="round"/><circle cx="86" cy="96" r="5" fill="var(--ink-fixed)"/><circle cx="134" cy="96" r="5" fill="var(--ink-fixed)"/>'
+  }[lvl];
+  const mouth = {
+    feliz: '<path d="M100 108 q5 7 10 0 q5 7 10 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    tranquilo: '<path d="M102 110 q8 5 16 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    triste: '<path d="M100 116 q10 -8 20 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    enfadado: '<path d="M98 116 l6 -5 l6 5 l6 -5 l6 5" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'
+  }[lvl];
+  const tail = lvl === 'feliz' || lvl === 'tranquilo' ? 'M160 178 q48 -6 40 -58' : 'M160 182 q40 10 52 -2';
+  return `<svg viewBox="0 0 220 200" class="pet ${lvl}" role="img" aria-label="Mascota ${MOOD_TXT[lvl].toLowerCase()}">
+    <ellipse cx="110" cy="190" rx="70" ry="8" fill="var(--line)" opacity=".18"/>
+    <path d="${tail}" stroke="#e98b3a" stroke-width="14" fill="none" stroke-linecap="round"/>
+    <path d="${tail}" stroke="var(--ink-fixed)" stroke-width="3" fill="none" stroke-linecap="round" opacity=".0"/>
+    <ellipse cx="110" cy="150" rx="58" ry="40" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
+    <path d="M86 128 q6 14 0 28 M110 124 q6 16 0 32 M134 128 q6 14 0 28" stroke="#d9772b" stroke-width="5" fill="none" stroke-linecap="round"/>
+    <path d="M62 64 l8 -40 l30 26 z M158 64 l-8 -40 l-30 26 z" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M70 52 l4 -18 l14 12 z M150 52 l-4 -18 l-14 12 z" fill="#ffc9b0"/>
+    <circle cx="110" cy="96" r="52" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
+    <path d="M96 52 l4 12 M110 48 v14 M124 52 l-4 12" stroke="#d9772b" stroke-width="5" stroke-linecap="round"/>
+    ${lvl === 'feliz' ? '<ellipse cx="74" cy="108" rx="9" ry="5" fill="#ff8a8a" opacity=".7"/><ellipse cx="146" cy="108" rx="9" ry="5" fill="#ff8a8a" opacity=".7"/>' : ''}
+    ${eyes}<path d="M106 102 h8 l-4 5 z" fill="#e85a6a"/>${mouth}
+    <path d="M58 100 h-22 M58 108 l-20 6 M162 100 h22 M162 108 l20 6" stroke="var(--ink-fixed)" stroke-width="2.5" stroke-linecap="round"/>
+    <ellipse cx="86" cy="186" rx="14" ry="8" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/><ellipse cx="134" cy="186" rx="14" ry="8" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
+  </svg>`;
+}
+function viewPet() {
+  const m = mood(), say = m.reasons.length && m.lvl !== 'feliz' ? m.reasons[0] + '…' : HAPPY[new Date().getDate() % HAPPY.length];
+  return `<div class="game petcard"><div class="petfig" data-act="pet">${petSVG(m.lvl)}<span class="hearts" id="hearts"></span></div>
+    <div><span class="glabel">${esc(S.h.pet || 'Mochi')} está ${MOOD_TXT[m.lvl].toLowerCase()}</span>
+    <p class="bubble">${esc(say)}</p>
+    <div class="moodbar" aria-label="Ánimo ${m.score} de 100"><span style="width:${m.score}%"></span></div>
+    <p class="help" style="margin:8px 0 0">Se alegra cuando la casa va al día y la balanza está equilibrada. Tócalo.</p></div></div>`;
+}
+
 // ---- pantallas ----
 function viewWelcome() {
   return `<div class="welcome"><div class="box">
@@ -331,11 +454,12 @@ function viewMain() {
       <div class="sync">Actualizado ${new Date(lastSync).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</div>
     </div></div>
   </div></section>
+  <section class="band housetoday"><div class="wrap"><h2>La casa hoy</h2><div class="games">${viewPet()}${viewCursed(cursed())}</div></div></section>
   ${viewAgenda()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <div class="bar-row"><h2 style="margin:0">Apunta lo que acabas de hacer</h2>
     <label class="toggle"><input type="checkbox" id="tog" ${together ? 'checked' : ''}> Lo hemos hecho juntos</label></div>
-    <div class="grid">${S.tasks.map(t => `<button class="task" data-t="${esc(t.id)}"><span class="min">${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join('')}</div>
+    <div class="grid">${(() => { const cz = cursed(); return S.tasks.map(t => `<button class="task ${cz && cz.t.id === t.id ? 'is-cursed' : ''}" data-t="${esc(t.id)}">${cz && cz.t.id === t.id ? '<span class="tagm cornr">×2 maldita</span>' : ''}<span class="min">${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join(''); })()}</div>
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Esta semana</h2>
@@ -353,9 +477,10 @@ function viewMain() {
       ${cm ? `<div class="bar"><span style="width:${cx}%;background:var(--x)"></span><span style="flex:1;background:var(--y)"></span></div><p style="margin:6px 0 0;font-weight:700">${esc(S.h.x)} ${cx}% · ${esc(S.h.y)} ${100 - cx}%</p>` : '<p class="note" style="margin:6px 0 0">Todavía nada. Acordarse de las cosas también cuenta: apuntadlo.</p>'}
     </div>
   </div></section>
+  ${viewCards()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Lo último</h2>
-    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
+    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
@@ -384,7 +509,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target]');
+  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -418,6 +543,17 @@ root.addEventListener('click', e => {
   if (act === 'copy') { copy(); return; }
   if (act === 'go' || act === 'back') { go('main'); return; }
   if (act === 'settings') { go('settings'); return; }
+  if (t.dataset.use) {
+    const id = t.dataset.use, c = (S.cards || []).find(x => x.id === id); if (!c || c.o !== me) return;
+    if (pendingUse !== id) { pendingUse = id; render(); setTimeout(() => { if (pendingUse === id) { pendingUse = null; render(); } }, 5000); return; }
+    pendingUse = null; c.u = Date.now(); confetti(); render();
+    mutate('use_card', {p_key: KEY, p_id: id, p_owner: me}, 'Carta usada: ' + c.kind + '. ¡A cumplir!'); return;
+  }
+  if (act === 'pet') {
+    const h = document.getElementById('hearts'); if (h) { h.classList.remove('go'); void h.offsetWidth; h.classList.add('go'); }
+    if (navigator.vibrate) navigator.vibrate([20, 40, 20]);
+    toast(mood().lvl === 'feliz' ? 'Prrrrrr' : mood().lvl === 'enfadado' ? 'Hmpf. Primero la casa.' : 'Miau'); return;
+  }
   if (t.dataset.target) { setTarget(+t.dataset.target); return; }
   if (act === 'retry') { screen = 'loading'; load(); return; }
   if (act === 'noinstall') { hideInstall = true; store.set('balanza-noinstall', '1'); render(); return; }
@@ -433,10 +569,10 @@ root.addEventListener('click', e => {
   if (t.dataset.t) {
     if (!me) { render(); return; }
     const k = S.tasks.find(x => x.id === t.dataset.t); if (!k) return;
-    const who = (together || k.j) ? 'xy' : me;
-    S.log.push({id: 'tmp', t: Date.now(), who, n: k.n, m: k.m, k: k.k});
-    together = false; confetti(); render();
-    mutate('add_log', {p_key: KEY, p_task: k.id, p_who: who}, CHEERS[Math.floor(Math.random() * CHEERS.length)] + ' +' + k.m + ' min');
+    const who = (together || k.j) ? 'xy' : me, c = cursed(), mult = c && c.t.id === k.id ? 2 : 1;
+    S.log.push({id: 'tmp', t: Date.now(), who, n: k.n, m: k.m * mult, k: k.k, g: mult === 2 ? 'maldita' : null});
+    together = false; confetti(); if (mult === 2) confetti(); render();
+    mutate('add_log', {p_key: KEY, p_task: k.id, p_who: who, p_mult: mult}, (mult === 2 ? '¡Maldición rota! ' : CHEERS[Math.floor(Math.random() * CHEERS.length)] + ' ') + '+' + k.m * mult + ' min');
     return;
   }
   if (t.dataset.del && t.dataset.del !== 'tmp') { S.log = S.log.filter(x => x.id !== t.dataset.del); render(); mutate('delete_log', {p_key: KEY, p_id: t.dataset.del}, 'Deshecho'); return; }
@@ -468,6 +604,7 @@ root.addEventListener('submit', async e => {
     KEY = m[0]; store.set('balanza-casa', KEY); me = null; store.set('balanza-yo', null);
     history.replaceState(null, '', '?casa=' + KEY); screen = 'loading'; await load(); connectLive();
   }
+  if (id === 'pet') { S.h.pet = v('pn') || S.h.pet; render(); mutate('set_pet', {p_key: KEY, p_name: S.h.pet}, 'Nombre guardado'); }
   if (id === 'names') { S.h.x = v('nx') || S.h.x; S.h.y = v('ny') || S.h.y; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Nombres guardados'); }
   if (id === 'addS') {
     const mode = pick('sm'), days = [...document.querySelectorAll('#sdays input:checked')].map(x => +x.value);

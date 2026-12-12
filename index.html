@@ -19,7 +19,7 @@
    PICTURE: la balanza grande, que se inclina según el reparto real frente al objetivo
    COLOUR and TYPE: amarillo de cocina, tinta negra, azul para X y tomate para Y; Fredoka + Nunito
    LAYOUT: balanza y veredicto arriba, botones de tareas, fichas de cada uno, carga mental, historial y ajustes */
-:root{color-scheme:light dark;--bg-page:light-dark(#ffd84d,#1c1914);--bg:light-dark(#ffd84d,#1c1914);--paper:light-dark(#fffaf0,#24201a);--card:light-dark(#ffffff,#2e2920);--ink:light-dark(#1d1a16,#f6efe0);--muted:light-dark(#5b5246,#b9ae9a);--x:light-dark(#2f5bff,#86a2ff);--y:light-dark(#e8441f,#ff8a6b);--line:light-dark(#1d1a16,#5a5040);--soft:light-dark(#fff1b8,#3a3328)}
+:root{color-scheme:light dark;--ink-fixed:#1d1a16;--bg-page:light-dark(#ffd84d,#1c1914);--bg:light-dark(#ffd84d,#1c1914);--paper:light-dark(#fffaf0,#24201a);--card:light-dark(#ffffff,#2e2920);--ink:light-dark(#1d1a16,#f6efe0);--muted:light-dark(#5b5246,#b9ae9a);--x:light-dark(#2f5bff,#86a2ff);--y:light-dark(#e8441f,#ff8a6b);--line:light-dark(#1d1a16,#5a5040);--soft:light-dark(#fff1b8,#3a3328)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--paper);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
@@ -148,6 +148,42 @@ input[type=range]{padding:0;border:0;accent-color:var(--x)}
 .more[open]{gap:12px}.more>*+*{margin-top:12px}
 .steps{margin:0 0 14px;padding-left:22px;display:grid;gap:6px}
 .danger{color:var(--y)!important;border-color:var(--y)!important}
+.housetoday{padding-bottom:0}
+.games{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px}
+.game{border:2px solid var(--line);border-radius:22px;padding:16px;background:var(--card)}
+.glabel{display:block;font-family:Fredoka,sans-serif;font-weight:600;font-size:19px;margin-bottom:4px}
+.gbig{font-family:Fredoka,sans-serif;font-size:28px;font-weight:700;line-height:1.1;margin:2px 0 8px}
+.cursed{background:var(--ink);color:var(--paper);border-color:var(--ink);box-shadow:5px 5px 0 var(--y)}
+.cursed .help{color:color-mix(in srgb,var(--paper) 75%,transparent)}
+.cursed .btn{background:var(--y);border-color:var(--y);color:#fff;width:100%}
+.cursed.calm{background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.cursed.calm .help{color:var(--muted)}
+.petcard{display:grid;grid-template-columns:150px minmax(0,1fr);gap:14px;align-items:center}
+.petfig{position:relative;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pet{width:100%;height:auto;display:block;transform-origin:50% 95%}
+.pet.feliz{animation:bob 2.4s ease-in-out infinite}.pet.enfadado{animation:huff 1.6s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes huff{0%,100%{transform:scale(1)}50%{transform:scale(1.03,.98)}}
+.hearts{position:absolute;left:50%;top:10%;pointer-events:none;opacity:0}
+.hearts::before{content:"";display:block;width:22px;height:20px;background:#ff5a7a;clip-path:path("M11 20 L1.5 10.5 A5.5 5.5 0 0 1 11 3 A5.5 5.5 0 0 1 20.5 10.5 Z")}
+.hearts.go{animation:heart 1s ease-out}
+@keyframes heart{0%{opacity:1;transform:translate(-50%,0) scale(.6)}100%{opacity:0;transform:translate(-50%,-50px) scale(1.4)}}
+.bubble{position:relative;background:var(--soft);border-radius:16px;padding:10px 14px;margin:6px 0 10px;font-weight:700}
+.moodbar{height:12px;border-radius:999px;border:2px solid var(--line);overflow:hidden;background:var(--paper)}
+.moodbar span{display:block;height:100%;background:linear-gradient(90deg,#e8441f,#ffb23f 45%,#3fb27f)}
+.preview{font-weight:700;background:var(--soft);border-radius:14px;padding:10px 14px;margin:0 0 14px}
+.fcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:8px}
+.fcard{position:relative;display:grid;gap:4px;align-content:start;min-height:150px;padding:12px;border-radius:16px;background:var(--paper);border:3px solid var(--c);box-shadow:3px 3px 0 var(--c)}
+.fcard b{font-family:Fredoka,sans-serif;font-size:18px;line-height:1.15}
+.fcard small{color:var(--muted);font-weight:700;font-size:13px}
+.fsuit{justify-self:start;font-size:12px;font-weight:800;color:#fff;background:var(--c);border-radius:999px;padding:1px 9px}
+.fcard .btn{margin-top:auto}
+.usedlist{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px;color:var(--muted);font-size:15px}
+.tagm{display:inline-block;font-size:12px;font-weight:800;border-radius:999px;padding:1px 8px;background:var(--y);color:#fff;white-space:nowrap}
+.task.is-cursed{border-color:var(--y);box-shadow:3px 3px 0 var(--y)}
+.cornr{position:absolute;top:-10px;left:10px}
+@media(max-width:700px){.games{grid-template-columns:1fr}}
+@media(max-width:420px){.petcard{grid-template-columns:110px minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.pet,.hearts.go{animation:none}}
 </style></head>
 <body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
 <script src="supabase.js"></script>

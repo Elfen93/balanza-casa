@@ -251,9 +251,9 @@ function scale(mx, my, diff, nx, ny) {
       const bx = ex - 36 + (i % 4) * 20 + (i > 3 ? 10 : 0), byy = by - 14 - (i > 3 ? 16 : 0);
       blocks += `<rect x="${bx.toFixed(1)}" y="${byy.toFixed(1)}" width="16" height="14" rx="3" fill="${col(w)}" stroke="var(--line)" stroke-width="2"/>`;
     }
-    return `<path d="M${ex} ${ey} L${ex - 44} ${by} M${ex} ${ey} L${ex + 44} ${by}" stroke="var(--line)" stroke-width="2" fill="none"/>${blocks}<path d="M${ex - 54} ${by} Q${ex} ${by + 44} ${ex + 54} ${by} Z" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>${names[w] ? `<text x="${ex}" y="${by + 22}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="16" fill="${col(w)}">${esc(names[w]).slice(0, 10)}</text>` : ''}`;
+    return `<path d="M${ex} ${ey} L${ex - 44} ${by} M${ex} ${ey} L${ex + 44} ${by}" stroke="var(--line)" stroke-width="2" fill="none"/>${blocks}<path d="M${ex - 54} ${by} Q${ex} ${by + 44} ${ex + 54} ${by} Z" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>${names[w] ? `<text x="${ex}" y="${by + 50}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="${names[w].length > 7 ? 15 : 18}" fill="${col(w)}" stroke="var(--bg-page)" stroke-width="5" paint-order="stroke" stroke-linejoin="round">${esc(names[w].length > 12 ? names[w].slice(0, 11) + '…' : names[w])}</text>` : ''}`;
   };
-  return `<svg viewBox="0 0 400 270" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Balanza del reparto de esta semana">
+  return `<svg viewBox="0 0 400 270" style="overflow:visible" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Balanza del reparto de esta semana">
   <ellipse cx="200" cy="252" rx="90" ry="10" fill="var(--line)" opacity=".18"/>
   <path d="M200 74 L168 248 L232 248 Z" fill="var(--card)" stroke="var(--line)" stroke-width="3" stroke-linejoin="round"/>
   <rect x="150" y="240" width="100" height="14" rx="7" fill="var(--ink)"/>
@@ -324,7 +324,7 @@ function viewMain() {
     <div class="verdict">
       <div class="split"><span class="big" style="color:var(--x)">${px === null ? '–' : px + '%'}</span><span class="big">/</span><span class="big" style="color:var(--y)">${px === null ? '–' : 100 - px + '%'}</span></div>
       <div class="bar" aria-label="Reparto real frente al objetivo"><span style="width:${px ?? 0}%;background:var(--x)"></span><span style="flex:1;background:${px === null ? 'transparent' : 'var(--y)'}"></span><i class="mark" style="left:calc(${T}% - 1px)"></i></div>
-      <div class="target">La rayita negra marca el objetivo</div>
+      <div class="target">La rayita marca el objetivo</div>
       <p class="msg">${verdict(r)}</p>
       <button class="btn" data-act="roll">Ruleta: ¿a quién le toca?</button>
       <div class="roll" id="rollOut" aria-live="polite">${rollText}</div>

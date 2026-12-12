@@ -1,4 +1,4 @@
-const CACHE = 'balanza-v3';
+const CACHE = 'balanza-v4';
 const SHELL = ['./', './index.html', './app.js', './supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

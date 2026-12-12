@@ -619,7 +619,14 @@ root.addEventListener('submit', async e => {
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (screen === 'main') render(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && KEY && screen === 'main') load(); });
 setInterval(() => { if (document.visibilityState === 'visible' && KEY && screen === 'main' && Date.now() - lastSync > 30000) load(); }, 10000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadSW = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  // Cuando llega una versión nueva de la app, recargar una vez para estrenarla
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
+}
 
 // ---- arranque ----
 if (KEY) {

@@ -354,39 +354,9 @@ function mood() {
 }
 const MOOD_TXT = {feliz: 'Feliz', tranquilo: 'Tranquilo', triste: 'Triste', enfadado: 'Enfurruñado'};
 const HAPPY = ['¡Qué gusto de casa!', 'Todo en orden. Ronroneo.', 'Me encanta vivir aquí.', 'Casa limpia, siesta larga.'];
-function petSVG(lvl) {
-  const eyes = {
-    feliz: '<path d="M78 92 q8 -9 16 0 M126 92 q8 -9 16 0" stroke="var(--ink-fixed)" stroke-width="5" fill="none" stroke-linecap="round"/>',
-    tranquilo: '<circle cx="86" cy="92" r="6" fill="var(--ink-fixed)"/><circle cx="134" cy="92" r="6" fill="var(--ink-fixed)"/><circle cx="88" cy="90" r="2" fill="#fff"/><circle cx="136" cy="90" r="2" fill="#fff"/>',
-    triste: '<path d="M78 90 q8 8 16 0 M126 90 q8 8 16 0" stroke="var(--ink-fixed)" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M84 100 q-4 10 2 14 q6 -4 -2 -14z" fill="#7fb6ff"/>',
-    enfadado: '<path d="M76 82 l18 7 M144 82 l-18 7" stroke="var(--ink-fixed)" stroke-width="5" stroke-linecap="round"/><circle cx="86" cy="96" r="5" fill="var(--ink-fixed)"/><circle cx="134" cy="96" r="5" fill="var(--ink-fixed)"/>'
-  }[lvl];
-  const mouth = {
-    feliz: '<path d="M100 108 q5 7 10 0 q5 7 10 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
-    tranquilo: '<path d="M102 110 q8 5 16 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
-    triste: '<path d="M100 116 q10 -8 20 0" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linecap="round"/>',
-    enfadado: '<path d="M98 116 l6 -5 l6 5 l6 -5 l6 5" stroke="var(--ink-fixed)" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>'
-  }[lvl];
-  const tail = lvl === 'feliz' || lvl === 'tranquilo' ? 'M160 178 q48 -6 40 -58' : 'M160 182 q40 10 52 -2';
-  return `<svg viewBox="0 0 220 200" class="pet ${lvl}" role="img" aria-label="Mascota ${MOOD_TXT[lvl].toLowerCase()}">
-    <ellipse cx="110" cy="190" rx="70" ry="8" fill="var(--line)" opacity=".18"/>
-    <path d="${tail}" stroke="#e98b3a" stroke-width="14" fill="none" stroke-linecap="round"/>
-    <path d="${tail}" stroke="var(--ink-fixed)" stroke-width="3" fill="none" stroke-linecap="round" opacity=".0"/>
-    <ellipse cx="110" cy="150" rx="58" ry="40" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
-    <path d="M86 128 q6 14 0 28 M110 124 q6 16 0 32 M134 128 q6 14 0 28" stroke="#d9772b" stroke-width="5" fill="none" stroke-linecap="round"/>
-    <path d="M62 64 l8 -40 l30 26 z M158 64 l-8 -40 l-30 26 z" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4" stroke-linejoin="round"/>
-    <path d="M70 52 l4 -18 l14 12 z M150 52 l-4 -18 l-14 12 z" fill="#ffc9b0"/>
-    <circle cx="110" cy="96" r="52" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
-    <path d="M96 52 l4 12 M110 48 v14 M124 52 l-4 12" stroke="#d9772b" stroke-width="5" stroke-linecap="round"/>
-    ${lvl === 'feliz' ? '<ellipse cx="74" cy="108" rx="9" ry="5" fill="#ff8a8a" opacity=".7"/><ellipse cx="146" cy="108" rx="9" ry="5" fill="#ff8a8a" opacity=".7"/>' : ''}
-    ${eyes}<path d="M106 102 h8 l-4 5 z" fill="#e85a6a"/>${mouth}
-    <path d="M58 100 h-22 M58 108 l-20 6 M162 100 h22 M162 108 l20 6" stroke="var(--ink-fixed)" stroke-width="2.5" stroke-linecap="round"/>
-    <ellipse cx="86" cy="186" rx="14" ry="8" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/><ellipse cx="134" cy="186" rx="14" ry="8" fill="#f4a257" stroke="var(--ink-fixed)" stroke-width="4"/>
-  </svg>`;
-}
 function viewPet() {
   const m = mood(), say = m.reasons.length && m.lvl !== 'feliz' ? m.reasons[0] + '…' : HAPPY[new Date().getDate() % HAPPY.length];
-  return `<div class="game petcard"><div class="petfig" data-act="pet">${petSVG(m.lvl)}<span class="hearts" id="hearts"></span></div>
+  return `<div class="game petcard"><div class="petfig" data-act="pet"><img class="pet ${m.lvl}" src="mochi-${m.lvl}.webp" width="400" height="400" alt="${esc(S.h.pet || 'Mochi')}, ${MOOD_TXT[m.lvl].toLowerCase()}"><span class="hearts" id="hearts"></span></div>
     <div><span class="glabel">${esc(S.h.pet || 'Mochi')} está ${MOOD_TXT[m.lvl].toLowerCase()}</span>
     <p class="bubble">${esc(say)}</p>
     <div class="moodbar" aria-label="Ánimo ${m.score} de 100"><span style="width:${m.score}%"></span></div>

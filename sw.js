@@ -1,5 +1,5 @@
-const CACHE = 'balanza-v6';
-const SHELL = ['./', './index.html', './app.js', './supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const CACHE = 'balanza-v7';
+const SHELL = ['./', './index.html', './app.js', './supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './mochi-feliz.webp', './mochi-tranquilo.webp', './mochi-triste.webp', './mochi-enfadado.webp'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

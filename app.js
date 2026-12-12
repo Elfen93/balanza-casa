@@ -313,6 +313,7 @@ let claimed = false, pendingUse = null;
 async function claimLastWeek() {
   if (claimed || !S) return; claimed = true;
   const ws = weekStart(Date.now()) - 7 * DAY, wk = ymd(new Date(ws)); let any = false;
+  if (S.h.c && ws < S.h.c) return; // la primera semana, incompleta, no reparte cartas
   for (const e of earned(ws)) {
     if ((S.cards || []).some(c => c.w === wk && c.o === e.o)) continue;
     try { await rpc('claim_cards', {p_key: KEY, p_week: wk, p_owner: e.o, p_count: e.n, p_reason: e.r}); any = true; } catch (er) {}
@@ -324,17 +325,30 @@ function cardHTML(c, mine) {
   return `<div class="fcard" style="--c:${col(c.o)}"><span class="fsuit">${c.r === 'equilibrio' ? 'Equilibrio' : 'Favor'}</span><b>${esc(c.kind)}</b><small>Semana del ${d.getDate()}/${d.getMonth() + 1}</small>
     ${mine ? (pendingUse === c.id ? `<button class="btn small" data-use="${esc(c.id)}">¿Seguro? Usar</button>` : `<button class="btn ghost small" data-use="${esc(c.id)}">Usar carta</button>`) : ''}</div>`;
 }
+const other = w => w === 'x' ? 'y' : 'x';
+function pendingFavors() { return (S.cards || []).filter(c => c.u && !c.done); }
+function viewFavors() {
+  const p = pendingFavors(); if (!p.length) return '';
+  return `<div class="favors"><h3>Favores pendientes</h3><ul>${p.map(c => {
+    const debtor = other(c.o), days = Math.floor((Date.now() - c.u) / DAY);
+    const when = days < 1 ? 'desde hoy' : days === 1 ? 'desde ayer' : `desde hace ${days} días`;
+    const mine = me === debtor;
+    return `<li style="--c:${col(debtor)}"><span><b>${mine ? `Le debes a ${esc(S.h[c.o])}` : `${esc(S.h[debtor])} le debe a ${esc(S.h[c.o])}`}:</b> «${esc(c.kind)}»<small>${when}${c.fm ? ` · al cumplirlo suma ${c.fm} min` : ''}</small></span>
+      ${mine ? `<button class="btn small" data-donecard="${esc(c.id)}">Cumplido</button>` : ''}</li>`;
+  }).join('')}</ul></div>`;
+}
 function viewCards() {
   const cards = S.cards || [], live = cards.filter(c => !c.u), used = cards.filter(c => c.u).sort((a, b) => b.u - a.u).slice(0, 4);
   const now = earned(weekStart(Date.now()));
   const preview = now.length ? (now[0].r === 'equilibrio' ? 'Si la semana acabara ahora, ganaríais <b>una carta cada uno</b> por ir equilibrados.' : `Si la semana acabara ahora, <b>${esc(S.h[now[0].o])}</b> ganaría <b>${now[0].n} carta${now[0].n > 1 ? 's' : ''}</b>.`) : 'Si la semana acabara ahora, nadie ganaría cartas.';
   return `<section class="band" style="padding-top:0"><div class="wrap">
     <h2>Cartas de favor</h2>
-    <p class="help">Quien hace más de su parte en una semana gana una carta por cada hora de más (máximo 3). Si la semana acaba equilibrada, ganáis una cada uno. Se reparten los lunes.</p>
+    <p class="help">Quien hace más de su parte en una semana gana una carta por cada hora de más (máximo 3). Si la semana acaba equilibrada, ganáis una cada uno. Se reparten los lunes. Al usar una carta, la otra persona tiene un favor pendiente; cuando lo cumple, pulsa «Cumplido» y los minutos del favor le suman en la balanza.</p>
     <p class="preview">${preview}</p>
+    ${viewFavors()}
     <div class="people">${['x', 'y'].map(w => { const mine = live.filter(c => c.o === w); return `<div class="pc"><h3><i style="background:${col(w)}"></i>${esc(S.h[w])}</h3>
       ${mine.length ? `<div class="fcards">${mine.map(c => cardHTML(c, me === w)).join('')}</div>` : '<p class="help" style="margin:6px 0 0">Sin cartas por ahora.</p>'}</div>`; }).join('')}</div>
-    ${used.length ? `<ul class="usedlist">${used.map(c => `<li><b>${esc(S.h[c.o])}</b> usó «${esc(c.kind)}» · ${new Date(c.u).toLocaleDateString('es', {weekday: 'long', day: 'numeric'})}</li>`).join('')}</ul>` : ''}
+    ${used.length ? `<ul class="usedlist">${used.map(c => `<li><b>${esc(S.h[c.o])}</b> usó «${esc(c.kind)}» · ${new Date(c.u).toLocaleDateString('es', {weekday: 'long', day: 'numeric'})}${c.done ? ' · cumplido' : ' · pendiente'}</li>`).join('')}</ul>` : ''}
   </div></section>`;
 }
 function mood() {
@@ -346,6 +360,7 @@ function mood() {
     if (late || (s.mode === 'dias' && now > due)) { score -= 25; reasons.push(`Se ha pasado la hora de «${s.n}»`); }
   }
   const c = cursed(); if (c && c.age >= 7) { score -= 15; reasons.push(`Nadie hace «${c.t.n}» desde hace ${c.age} días`); }
+  for (const f of pendingFavors()) { const d = Math.floor((Date.now() - f.u) / DAY); if (d >= 3) { score -= 15; reasons.push(`«${f.kind}» lleva ${d} días sin cumplirse`); break; } }
   const r = stats(); if (r.T >= 60 && Math.abs(r.dx) > 120) { score -= 20; reasons.push('La balanza está muy descompensada'); }
   const lastT = S.log.length ? S.log[S.log.length - 1].t : 0;
   if (Date.now() - lastT > 2 * DAY) { score -= 15; reasons.push('Hace dos días que no apuntáis nada'); }
@@ -452,7 +467,7 @@ function viewMain() {
   ${viewCards()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Lo último</h2>
-    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
+    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
@@ -481,7 +496,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use]');
+  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -515,6 +530,12 @@ root.addEventListener('click', e => {
   if (act === 'copy') { copy(); return; }
   if (act === 'go' || act === 'back') { go('main'); return; }
   if (act === 'settings') { go('settings'); return; }
+  if (t.dataset.donecard) {
+    const c = (S.cards || []).find(x => x.id === t.dataset.donecard); if (!c || !me || c.o === me) return;
+    c.done = Date.now(); if (c.fm) S.log.push({id: 'tmp', t: Date.now(), who: me, n: 'Favor: ' + c.kind, m: c.fm, k: 'h', g: 'favor'});
+    confetti(); render();
+    mutate('complete_card', {p_key: KEY, p_id: c.id, p_by: me}, '¡Favor cumplido!' + (c.fm ? ' +' + c.fm + ' min' : '')); return;
+  }
   if (t.dataset.use) {
     const id = t.dataset.use, c = (S.cards || []).find(x => x.id === id); if (!c || c.o !== me) return;
     if (pendingUse !== id) { pendingUse = id; render(); setTimeout(() => { if (pendingUse === id) { pendingUse = null; render(); } }, 5000); return; }

@@ -115,6 +115,39 @@ input[type=range]{padding:0;border:0;accent-color:var(--x)}
 .dows label{display:inline-flex;align-items:center;gap:4px;min-height:36px}
 .dows input{width:20px;height:20px;min-height:0;accent-color:var(--ink)}
 @media(max-width:700px){.days{grid-template-columns:1fr}}
+.topbtns{display:flex;gap:8px;flex-wrap:wrap}
+.setlist{display:grid;gap:18px;max-width:640px}
+.scard{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:18px 18px 20px;box-shadow:4px 4px 0 var(--line)}
+.scard h2{margin-bottom:6px}.scard h3{font-size:19px;margin:0 0 4px}
+.scard.quiet{box-shadow:none}
+.help{color:var(--muted);font-size:15px;margin:0 0 14px}
+.stack-form{display:grid;gap:14px}
+.stack-form label>span,.lab{display:block;font-weight:800;font-size:15px;margin-bottom:6px}
+.stack-form label{display:block}
+.addbox{border-top:2px dashed color-mix(in srgb,var(--line) 40%,transparent);padding-top:16px;margin-top:6px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:0}
+.tvbig{font-family:Fredoka,sans-serif;font-size:28px;font-weight:700;margin:4px 0 8px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.presets .on{background:var(--ink);color:var(--paper)}
+.rows{list-style:none;margin:0 0 6px;padding:0}
+.rows li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid color-mix(in srgb,var(--line) 22%,transparent)}
+.rows li>span{flex:1 1 180px;display:grid}.rows small{color:var(--muted);font-weight:700;font-size:14px}
+.own{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px}.own select{width:auto}
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg label{position:relative;display:inline-flex;align-items:center;border:2px solid var(--line);border-radius:14px;padding:8px 14px;min-height:44px;cursor:pointer;font-weight:800;background:var(--paper)}
+.seg label small{display:block;font-weight:600;color:inherit;opacity:.75;font-size:13px}
+.seg label span{display:block}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label:has(input:checked){background:var(--ink);color:var(--paper)}
+.seg label:has(input:focus-visible),.daypick label:has(input:focus-visible){outline:3px solid var(--x);outline-offset:2px}
+.daypick{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.daypick label{position:relative;display:grid;place-items:center;border:2px solid var(--line);border-radius:12px;min-height:44px;font-weight:800;cursor:pointer;background:var(--paper)}
+.daypick input{position:absolute;opacity:0;pointer-events:none}
+.daypick label:has(input:checked){background:var(--ink);color:var(--paper)}
+.check{display:flex!important;align-items:center;gap:10px;font-weight:700;min-height:44px}.check input{width:22px;height:22px;min-height:0;accent-color:var(--ink)}
+.more{border:0;border-radius:0;padding:0;background:none;display:grid;gap:12px}.more summary{font:800 15px Nunito,sans-serif;padding:6px 0;color:var(--muted)}
+.more[open]{gap:12px}.more>*+*{margin-top:12px}
+.steps{margin:0 0 14px;padding-left:22px;display:grid;gap:6px}
+.danger{color:var(--y)!important;border-color:var(--y)!important}
 </style></head>
 <body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
 <script src="supabase.js"></script>

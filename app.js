@@ -162,27 +162,80 @@ function viewAgenda() {
       : `<div class="pc"><p style="margin:0 0 12px"><b>Aún no hay tareas programadas.</b> Empieza con los días de basura de Ichioka 3-chome y la app se acordará por vosotros.</p><button class="btn" data-act="tpl">Añadir días de basura de Ichioka 3</button></div>`}
   </div></section>`;
 }
-function viewSchedSettings() {
-  return `<h3 style="font-size:20px;margin-top:18px">Tareas programadas</h3>
-    <ul class="tl">${(S.sched || []).map(s => `<li><span><b>${esc(s.n)}</b><br><small>${whenTxt(s)} · ${esc(s.time)}${s.note ? ' · ' + esc(s.note) : ''}</small></span>
-      <select data-own="${esc(s.id)}" aria-label="Quién">${['x', 'y', 'alt', 'xy'].map(o => `<option value="${o}" ${s.owner === o ? 'selected' : ''}>${ownerTxt(o)}</option>`).join('')}</select>
-      <button class="x" data-rms="${esc(s.id)}">Quitar</button></li>`).join('') || '<li><span class="note">Ninguna todavía.</span></li>'}</ul>
-    <form class="form" id="addS">
-      <label>Nombre<input id="sn" required maxlength="40" placeholder="Limpiar el baño"></label>
-      <label>Repetir<select id="sm"><option value="dias">Días fijos de la semana</option><option value="cada">Cada cierto número de días</option></select></label>
-      <fieldset class="dows" id="sdays"><legend>Días</legend>${DOW.map((d, i) => `<label><input type="checkbox" value="${i}">${d}</label>`).join('')}</fieldset>
-      <label id="severyL" hidden>Cada cuántos días<input id="se" type="number" min="1" max="90" value="7"></label>
-      <label>Hora<input id="st" type="time" value="09:00" required></label>
-      <label>Le toca a<select id="so"><option value="alt">Por turnos</option><option value="x">${esc(S.h.x)}</option><option value="y">${esc(S.h.y)}</option><option value="xy">Juntos</option></select></label>
-      <label>Minutos<input id="smin" type="number" min="1" max="300" value="10"></label>
-      <label>Tipo<select id="sk"><option value="h">Hacer</option><option value="c">Carga mental</option></select></label>
-      <label>Nota<input id="snote" maxlength="80" placeholder="Opcional"></label>
-      <button class="btn">Programar</button>
-    </form>
-    ${(S.sched || []).some(s => /ごみ|資源/.test(s.n)) ? '' : '<button class="btn ghost" data-act="tpl" style="margin-bottom:12px">Añadir días de basura de Ichioka 3</button>'}
-    <h3 style="font-size:20px;margin-top:8px">Recordatorios en el móvil</h3>
-    <p class="note">Descarga tus días programados (los próximos 3 meses) y añádelos a tu calendario: el móvil te avisará solo. Las de mañana temprano avisan la noche antes a las 21:00; el resto, 1 hora antes.</p>
-    <div class="row2" style="margin-bottom:14px"><button class="btn ghost" data-ics="x">Calendario de ${esc(S.h.x)}</button><button class="btn ghost" data-ics="y">Calendario de ${esc(S.h.y)}</button></div>`;
+const seg = (name, opts, sel) => `<div class="seg" role="radiogroup">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${v === sel ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+const pick = name => document.querySelector(`input[name="${name}"]:checked`)?.value;
+const daysTxt = s => s.mode === 'dias' ? (s.days.length === 7 ? 'todos los días' : [...s.days].sort().map(x => DOWL[x]).join(', ').replace(/, ([^,]*)$/, ' y $1')) : (s.every === 1 ? 'cada día' : `cada ${s.every} días`);
+function viewSettings() {
+  const T = S.h.target, hasGarbage = (S.sched || []).some(s => /ごみ|資源/.test(s.n));
+  return `<section class="band hero sethead"><div class="wrap">
+    <button class="me" data-act="back">← Volver</button>
+    <h1 style="margin-top:14px">Ajustes</h1>
+    <p class="sub">Todo lo que cambiéis aquí se guarda para los dos.</p>
+  </div></section>
+  <section class="band"><div class="wrap setlist">
+
+    <div class="scard"><h2>Quiénes sois</h2>
+      <p class="help">Cada persona tiene su color en la balanza.</p>
+      <form id="names" class="stack-form">
+        <label><span><i class="dot" style="background:var(--x)"></i>Persona azul</span><input id="nx" value="${esc(S.h.x)}" maxlength="16" required></label>
+        <label><span><i class="dot" style="background:var(--y)"></i>Persona roja</span><input id="ny" value="${esc(S.h.y)}" maxlength="16" required></label>
+        <button class="btn">Guardar nombres</button>
+      </form></div>
+
+    <div class="scard"><h2>¿Cuánto le toca a cada uno?</h2>
+      <p class="help">El reparto del <b>tiempo de casa</b> que os parece justo, teniendo en cuenta cuánto trabaja fuera cada uno. En la balanza, la rayita negra marca este objetivo.</p>
+      <p class="tvbig" id="tv"><span style="color:var(--x)">${esc(S.h.x)} ${T}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - T}%</span></p>
+      <input type="range" id="tg" min="20" max="80" step="5" value="${T}" aria-label="Porcentaje de ${esc(S.h.x)}">
+      <div class="presets">${[50, 60, 70].map(v => `<button class="btn ghost ${v === T ? 'on' : ''}" data-target="${v}">${v} / ${100 - v}</button>`).join('')}</div></div>
+
+    <div class="scard"><h2>Botones de tareas</h2>
+      <p class="help">Son los botones de la pantalla principal. Se pulsan al terminar algo y suman minutos a quien lo hizo.</p>
+      <ul class="rows">${S.tasks.map(t => `<li><span><b>${esc(t.n)}</b><small>${t.m} min · ${t.k === 'c' ? 'Pensar' : 'Hacer'}${t.j ? ' · juntos' : ''}</small></span><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
+      <form id="add" class="stack-form addbox"><h3>Añadir un botón</h3>
+        <label><span>Nombre de la tarea</span><input id="an" required maxlength="40" placeholder="Por ejemplo: regar las plantas"></label>
+        <label><span>¿Cuánto se suele tardar?</span><select id="am">${[5, 10, 15, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${m === 15 ? 'selected' : ''}>${fmt(m)}</option>`).join('')}</select></label>
+        <div><span class="lab">¿Qué tipo de tarea es?</span>${seg('ak', [['h', 'Hacer <small>limpiar, cocinar…</small>'], ['c', 'Pensar <small>recordar, planificar, gestionar</small>']], 'h')}</div>
+        <label class="check"><input type="checkbox" id="aj"> Normalmente la hacemos juntos</label>
+        <button class="btn">Añadir botón</button>
+      </form></div>
+
+    <div class="scard"><h2>Tareas con día fijo</h2>
+      <p class="help">Lo que toca en días concretos, como la basura. Aparecen arriba en «Toca hoy» con el nombre de quien le toca.</p>
+      ${hasGarbage ? '' : '<button class="btn" data-act="tpl" style="margin-bottom:14px">Añadir los días de basura de Ichioka 3</button>'}
+      <ul class="rows">${(S.sched || []).map(s => `<li class="srow"><span><b>${esc(s.n)}</b><small>${daysTxt(s)}, antes de las ${esc(s.time)}</small></span>
+        <label class="own"><span>Le toca a</span><select data-own="${esc(s.id)}">${['x', 'y', 'alt', 'xy'].map(o => `<option value="${o}" ${s.owner === o ? 'selected' : ''}>${ownerTxt(o)}</option>`).join('')}</select></label>
+        <button class="x" data-rms="${esc(s.id)}">Quitar</button></li>`).join('') || '<li><span class="help">Todavía ninguna.</span></li>'}</ul>
+      <form id="addS" class="stack-form addbox"><h3>Añadir una tarea con día fijo</h3>
+        <label><span>1. ¿Qué hay que hacer?</span><input id="sn" required maxlength="40" placeholder="Por ejemplo: limpiar el baño"></label>
+        <div><span class="lab">2. ¿Cada cuánto?</span>${seg('sm', [['dias', 'Unos días de la semana'], ['cada', 'Cada cierto número de días']], 'dias')}</div>
+        <div id="sdays" class="daypick">${DOW.map((d, i) => `<label><input type="checkbox" value="${i}"><span>${d}</span></label>`).join('')}</div>
+        <label id="severyL" hidden><span>¿Cada cuántos días?</span><input id="se" type="number" min="1" max="90" value="7" inputmode="numeric"></label>
+        <label><span>3. ¿Antes de qué hora?</span><input id="st" type="time" value="09:00" required></label>
+        <div><span class="lab">4. ¿A quién le toca?</span>${seg('so', [['alt', 'Por turnos'], ['x', esc(S.h.x)], ['y', esc(S.h.y)], ['xy', 'Juntos']], 'alt')}</div>
+        <details class="more"><summary>Más opciones</summary>
+          <label><span>Minutos que cuenta en la balanza</span><input id="smin" type="number" min="1" max="300" value="10" inputmode="numeric"></label>
+          <div><span class="lab">Tipo</span>${seg('sk', [['h', 'Hacer'], ['c', 'Pensar']], 'h')}</div>
+          <label><span>Nota (opcional)</span><input id="snote" maxlength="80" placeholder="Por ejemplo: en bolsa transparente"></label>
+        </details>
+        <button class="btn">Guardar tarea</button>
+      </form></div>
+
+    <div class="scard"><h2>Avisos en el móvil</h2>
+      <p class="help">Para que el móvil os avise de las tareas con día fijo, cada uno las añade a su calendario:</p>
+      <ol class="steps"><li>Pulsa el botón con tu nombre.</li><li>Abre el archivo que se descarga y elige «Añadir todo».</li><li>Listo: te avisa la noche antes (21:00) de lo que toca por la mañana, y una hora antes de lo demás.</li></ol>
+      <div class="row2"><button class="btn" style="background:var(--x)" data-ics="x">Soy ${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-ics="y">Soy ${esc(S.h.y)}</button></div>
+      <p class="help" style="margin-top:10px">Cubre los próximos 3 meses. Si cambiáis quién hace qué, volved a descargarlo.</p></div>
+
+    <div class="scard"><h2>Invitar a tu pareja</h2>
+      <p class="help">Con este enlace entra directamente en vuestra casa. Compártelo solo con tu pareja: quien lo tenga puede apuntar tareas.</p>
+      <div class="linkbox">${esc(inviteLink())}</div>
+      <div class="row2" style="margin-top:10px"><button class="btn" data-act="share">Compartir</button><button class="btn ghost" data-act="copy">Copiar</button></div></div>
+
+    <div class="scard quiet"><h2>Este móvil</h2>
+      <p class="help">Ahora estás usando la app como <b>${me ? esc(S.h[me]) : 'nadie'}</b>.</p>
+      <div class="row2"><button class="btn ghost" data-act="who">Cambiar quién soy</button><button class="btn ghost danger" data-act="leave">Salir de esta casa</button></div>
+      <p class="help" style="margin-top:10px">Salir no borra nada: podéis volver a entrar con el enlace.</p></div>
+  </div></section>`;
 }
 const fmt = m => m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0).replace('.', ',') + ' h' : m + ' min';
 
@@ -266,7 +319,7 @@ function viewMain() {
   return `${installBar()}
   <section class="band hero"><div class="wrap">
     <div class="top"><div><h1>La balanza de casa</h1><div class="sub">Semana del ${ws.getDate()}/${ws.getMonth() + 1} · objetivo ${esc(S.h.x)} ${T}% · ${esc(S.h.y)} ${100 - T}%</div></div>
-    <button class="me" data-act="who">${me ? `<i style="background:${col(me)}"></i>Soy ${esc(S.h[me])}` : 'Elige quién eres'}</button></div>
+    <div class="topbtns"><button class="me" data-act="who">${me ? `<i style="background:${col(me)}"></i>Soy ${esc(S.h[me])}` : 'Elige quién eres'}</button><button class="me" data-act="settings">Ajustes</button></div></div>
     <div class="stage"><div class="fig">${scale(r.x.m, r.y.m, r.sx === null ? 0 : r.sx * 100 - T, S.h.x, S.h.y)}</div>
     <div class="verdict">
       <div class="split"><span class="big" style="color:var(--x)">${px === null ? '–' : px + '%'}</span><span class="big">/</span><span class="big" style="color:var(--y)">${px === null ? '–' : 100 - px + '%'}</span></div>
@@ -304,26 +357,15 @@ function viewMain() {
     <h2>Lo último</h2>
     ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
   </div></section>
-  <section class="band" style="padding-top:0"><div class="wrap"><details id="set"><summary>Ajustes</summary>
-    <form class="form" id="names"><label>Nombre (azul)<input id="nx" value="${esc(S.h.x)}" maxlength="16" required></label><label>Nombre (tomate)<input id="ny" value="${esc(S.h.y)}" maxlength="16" required></label><button class="btn ghost">Guardar nombres</button></form>
-    <label>Objetivo de reparto: <span id="tv">${esc(S.h.x)} ${T}% · ${esc(S.h.y)} ${100 - T}%</span><input type="range" id="tg" min="20" max="80" step="5" value="${T}"></label>
-    <h3 style="font-size:20px;margin-top:18px">Tareas</h3>
-    <ul class="tl">${S.tasks.map(t => `<li><span>${esc(t.n)} · ${t.m} min · ${t.k === 'c' ? 'carga mental' : 'hacer'}${t.j ? ' · juntos' : ''}</span><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
-    <form class="form" id="add"><label>Nueva tarea<input id="an" required maxlength="40" placeholder="Regar las plantas"></label><label>Minutos<input id="am" type="number" min="1" max="300" value="15" required></label><label>Tipo<select id="ak"><option value="h">Hacer</option><option value="c">Carga mental</option></select></label><label class="toggle" style="align-self:end"><input type="checkbox" id="aj"> Juntos</label><button class="btn">Añadir</button></form>
-    <p class="note">Los minutos son una estimación media: cambiadlos si no os cuadran. Todo se guarda para los dos.</p>
-    ${viewSchedSettings()}
-    <h3 style="font-size:20px;margin-top:18px">Invitar a tu pareja</h3>
-    <div class="linkbox">${esc(inviteLink())}</div>
-    <div class="row2" style="margin:10px 0 14px"><button class="btn" data-act="share">Compartir</button><button class="btn ghost" data-act="copy">Copiar</button></div>
-    <p class="note">Quien tenga el enlace puede ver y apuntar tareas. <button class="x" data-act="leave">Salir de esta casa en este móvil</button></p>
-  </details></div></section>
+  <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
 }
 function render() {
-  const open = document.getElementById('set')?.open;
-  root.innerHTML = screen === 'welcome' ? viewWelcome() : screen === 'invite' ? viewInvite() : screen === 'offline' ? viewOffline() : screen === 'main' && S ? viewMain() : root.innerHTML;
-  if (open) { const d = document.getElementById('set'); if (d) d.open = true; }
+  const keep = {sm: pick('sm'), more: document.querySelector('details.more')?.open};
+  root.innerHTML = screen === 'welcome' ? viewWelcome() : screen === 'invite' ? viewInvite() : screen === 'offline' ? viewOffline() : screen === 'settings' && S ? viewSettings() : screen === 'main' && S ? viewMain() : root.innerHTML;
+  if (screen === 'settings' && keep.more) { const d = document.querySelector('details.more'); if (d) d.open = true; }
 }
+function go(to) { screen = to; render(); window.scrollTo(0, 0); }
 
 // ---- efectos ----
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
@@ -342,7 +384,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics]');
+  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -371,10 +413,12 @@ root.addEventListener('click', e => {
     return;
   }
   if (t.dataset.me) { me = t.dataset.me; store.set('balanza-yo', me); render(); return; }
-  if (act === 'who') { me = null; render(); return; }
+  if (act === 'who') { me = null; if (screen === 'settings') screen = 'main'; render(); return; }
   if (act === 'share') { share(); return; }
   if (act === 'copy') { copy(); return; }
-  if (act === 'go') { screen = 'main'; render(); return; }
+  if (act === 'go' || act === 'back') { go('main'); return; }
+  if (act === 'settings') { go('settings'); return; }
+  if (t.dataset.target) { setTarget(+t.dataset.target); return; }
   if (act === 'retry') { screen = 'loading'; load(); return; }
   if (act === 'noinstall') { hideInstall = true; store.set('balanza-noinstall', '1'); render(); return; }
   if (act === 'install' && installEvt) { installEvt.prompt(); installEvt = null; render(); return; }
@@ -400,11 +444,12 @@ root.addEventListener('click', e => {
 });
 root.addEventListener('change', e => {
   if (e.target.id === 'tog') together = e.target.checked;
-  if (e.target.id === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
+  if (e.target.name === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
   if (e.target.dataset.own) { const s = S.sched.find(x => x.id === e.target.dataset.own); if (s) s.owner = e.target.value; render(); mutate('set_schedule_owner', {p_key: KEY, p_id: e.target.dataset.own, p_owner: e.target.value}, 'Guardado'); }
-  if (e.target.id === 'tg') { S.h.target = +e.target.value; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Objetivo guardado'); }
+  if (e.target.id === 'tg') setTarget(+e.target.value);
 });
-root.addEventListener('input', e => { if (e.target.id === 'tg') document.getElementById('tv').textContent = `${S.h.x} ${e.target.value}% · ${S.h.y} ${100 - e.target.value}%`; });
+root.addEventListener('input', e => { if (e.target.id === 'tg') document.getElementById('tv').innerHTML = `<span style="color:var(--x)">${esc(S.h.x)} ${e.target.value}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - e.target.value}%</span>`; });
+function setTarget(v) { S.h.target = v; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: v}, 'Reparto guardado'); }
 root.addEventListener('submit', async e => {
   e.preventDefault();
   const id = e.target.id, v = x => document.getElementById(x).value.trim();
@@ -425,12 +470,12 @@ root.addEventListener('submit', async e => {
   }
   if (id === 'names') { S.h.x = v('nx') || S.h.x; S.h.y = v('ny') || S.h.y; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Nombres guardados'); }
   if (id === 'addS') {
-    const mode = v('sm'), days = [...document.querySelectorAll('#sdays input:checked')].map(x => +x.value);
+    const mode = pick('sm'), days = [...document.querySelectorAll('#sdays input:checked')].map(x => +x.value);
     if (mode === 'dias' && !days.length) { toast('Elige al menos un día'); return; }
-    mutate('add_schedule', {p_key: KEY, p_n: v('sn'), p_mode: mode, p_days: days, p_every: +v('se') || 7, p_time: v('st') || '09:00', p_owner: v('so'), p_m: +v('smin') || 10, p_k: v('sk'), p_note: v('snote')}, 'Programada');
+    mutate('add_schedule', {p_key: KEY, p_n: v('sn'), p_mode: mode, p_days: days, p_every: +v('se') || 7, p_time: v('st') || '09:00', p_owner: pick('so') || 'alt', p_m: +v('smin') || 10, p_k: pick('sk') || 'h', p_note: v('snote')}, 'Programada');
   }
   if (id === 'add') {
-    const n = v('an'), m = Math.max(1, Math.min(300, +v('am') || 15)), k = v('ak'), j = document.getElementById('aj').checked;
+    const n = v('an'), m = Math.max(1, Math.min(300, +v('am') || 15)), k = pick('ak') || 'h', j = document.getElementById('aj').checked;
     if (n) mutate('add_task', {p_key: KEY, p_n: n, p_m: m, p_k: k, p_j: j}, 'Tarea añadida');
   }
 });

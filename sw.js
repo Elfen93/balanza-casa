@@ -1,4 +1,4 @@
-const CACHE = 'balanza-v9';
+const CACHE = 'balanza-v10';
 const SHELL = ['./', './index.html', './app.js', './supabase.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './mochi-feliz.webp', './mochi-tranquilo.webp', './mochi-triste.webp', './mochi-enfadado.webp', './img/brazo.webp', './img/pie.webp', './img/platillo.webp', './img/pesa-azul.webp', './img/pesa-roja.webp'];
 
 self.addEventListener('install', e => {

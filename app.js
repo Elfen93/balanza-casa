@@ -37,6 +37,7 @@ async function rpc(fn, args) {
 }
 async function load() {
   try {
+    try { if (await rpc('auto_check', {p_key: KEY})) ping(); } catch (e) { if (/hogar_no_encontrado/.test(e.message)) throw e; }
     S = await rpc('get_state', {p_key: KEY});
     lastSync = Date.now(); loadErr = ''; setTimeout(claimLastWeek, 0);
     if (screen === 'loading' || screen === 'welcome') screen = 'main';
@@ -96,6 +97,7 @@ const dayOnly = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; 
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const daysBetween = (a, b) => Math.round((dayOnly(b) - dayOnly(a)) / 864e5);
 const schedLogs = s => S.log.filter(e => e.s === s.id);
+const skippedOn = (s, d) => (S.skips || []).some(k => k.s === s.id && k.d === ymd(d));
 const doneOn = (s, d) => S.log.find(e => e.s === s.id && e.d === ymd(d));
 function nextDue(s) { // solo modo 'cada'
   const ls = schedLogs(s); const last = ls.length ? ls[ls.length - 1] : null;
@@ -150,7 +152,11 @@ function viewAgendaDay(label, d, items) {
   const isToday = ymd(d) === ymd(new Date());
   return `<div class="day"><h3>${label} <small>${DOWL[dow(d)]} ${d.getDate()}/${d.getMonth() + 1}</small></h3>${items.length ? `<ul class="ag">${items.map(({s, late}) => {
     const o = ownerOn(s, d), dn = isToday && doneOn(s, d);
-    return `<li class="${dn ? 'done' : ''}"><span class="hr">${esc(s.time)}</span><span class="what"><b>${esc(s.n)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${late ? '<small class="err">Con retraso</small>' : ''}<span class="chip" style="--c:${o === 'xy' ? 'var(--ink)' : col(o)}">${o === 'xy' ? 'Juntos' : 'Le toca a ' + esc(S.h[o])}</span></span>${isToday ? (dn ? `<button class="x" data-del="${esc(dn.id)}">Deshacer</button>` : `<button class="btn small" data-done="${esc(s.id)}">Hecho</button>`) : ''}</li>`;
+    const sk = isToday && skippedOn(s, d), auto = dn && dn.g === 'auto', who = dn ? dn.who : o;
+    const chip = `<span class="chip" style="--c:${who === 'xy' ? 'var(--ink)' : col(who)}">${who === 'xy' ? (dn ? 'Hecho juntos' : 'Juntos') : (dn ? 'Hecho por ' : 'Le toca a ') + esc(S.h[who])}</span>`;
+    const status = auto ? '<small>Marcada sola al pasar la hora</small>' : sk ? '<small class="err">No se hizo: márcala cuando esté</small>' : late ? '<small class="err">Con retraso</small>' : '';
+    const btn = !isToday ? '' : auto ? `<button class="x" data-skip="${esc(s.id)}">No se hizo</button>` : dn ? `<button class="x" data-del="${esc(dn.id)}">Deshacer</button>` : `<button class="btn small" data-done="${esc(s.id)}">Hecho</button>`;
+    return `<li class="${dn ? 'done' : ''}"><span class="hr">${esc(s.time)}</span><span class="what"><b>${esc(s.n)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${status}${chip}</span>${btn}</li>`;
   }).join('')}</ul>` : `<p class="note">${isToday ? 'Nada programado. Día libre de basuras.' : 'Nada programado.'}</p>`}</div>`;
 }
 function viewAgenda() {
@@ -204,7 +210,7 @@ function viewSettings() {
       </form></div>
 
     <div class="scard"><h2>Tareas con día fijo</h2>
-      <p class="help">Lo que toca en días concretos, como la basura. Aparecen arriba en «Toca hoy» con el nombre de quien le toca.</p>
+      <p class="help">Lo que toca en días concretos, como la basura. Aparecen arriba en «Toca hoy» con el nombre de quien le toca. Cuando pasa la hora se marcan solas como hechas por esa persona; si no se hizo, pulsad «No se hizo» y quedará pendiente.</p>
       ${hasGarbage ? '' : '<button class="btn" data-act="tpl" style="margin-bottom:14px">Añadir los días de basura de Ichioka 3</button>'}
       <ul class="rows">${(S.sched || []).map(s => `<li class="srow"><span><b>${esc(s.n)}</b><small>${daysTxt(s)}, antes de las ${esc(s.time)}</small></span>
         <label class="own"><span>Le toca a</span><select data-own="${esc(s.id)}">${['x', 'y', 'alt', 'xy'].map(o => `<option value="${o}" ${s.owner === o ? 'selected' : ''}>${ownerTxt(o)}</option>`).join('')}</select></label>
@@ -357,7 +363,7 @@ function mood() {
   for (const {s, late} of agendaFor(today)) {
     if (doneOn(s, today)) continue;
     const [hh, mm] = s.time.split(':').map(Number), due = new Date(today); due.setHours(hh, mm);
-    if (late || (s.mode === 'dias' && now > due)) { score -= 25; reasons.push(`Se ha pasado la hora de «${s.n}»`); }
+    if (late || skippedOn(s, today) || (s.mode === 'dias' && now > due && Date.now() - lastSync > 15 * 60e3)) { score -= 25; reasons.push(`Se ha pasado la hora de «${s.n}»`); }
   }
   const c = cursed(); if (c && c.age >= 7) { score -= 15; reasons.push(`Nadie hace «${c.t.n}» desde hace ${c.age} días`); }
   for (const f of pendingFavors()) { const d = Math.floor((Date.now() - f.u) / DAY); if (d >= 3) { score -= 15; reasons.push(`«${f.kind}» lleva ${d} días sin cumplirse`); break; } }
@@ -467,7 +473,7 @@ function viewMain() {
   ${viewCards()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Lo último</h2>
-    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time><button class="x" data-del="${esc(e.id)}">Deshacer</button></li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
+    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : e.g === 'auto' ? ' · <span class="tagm auto">automática</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time>${e.g === 'auto' && e.s ? `<button class="x" data-skip="${esc(e.s)}" data-d="${esc(e.d)}">No se hizo</button>` : `<button class="x" data-del="${esc(e.id)}">Deshacer</button>`}</li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
@@ -496,7 +502,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard]');
+  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -530,6 +536,11 @@ root.addEventListener('click', e => {
   if (act === 'copy') { copy(); return; }
   if (act === 'go' || act === 'back') { go('main'); return; }
   if (act === 'settings') { go('settings'); return; }
+  if (t.dataset.skip) {
+    const id = t.dataset.skip, d = t.dataset.d || ymd(new Date());
+    S.log = S.log.filter(x => !(x.s === id && x.d === d)); (S.skips = S.skips || []).push({s: id, d}); render();
+    mutate('skip_schedule', {p_key: KEY, p_id: id, p_date: d}, 'Vale, queda pendiente'); return;
+  }
   if (t.dataset.donecard) {
     const c = (S.cards || []).find(x => x.id === t.dataset.donecard); if (!c || !me || c.o === me) return;
     c.done = Date.now(); if (c.fm) S.log.push({id: 'tmp', t: Date.now(), who: me, n: 'Favor: ' + c.kind, m: c.fm, k: 'h', g: 'favor'});

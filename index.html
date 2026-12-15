@@ -190,6 +190,19 @@ input[type=range]{padding:0;border:0;accent-color:var(--x)}
 .favors li>span{flex:1;display:grid;gap:2px}.favors small{color:var(--muted);font-weight:700;font-size:13px}
 .tagm.fav{background:var(--x)}
 .tagm.auto{background:var(--muted)}
+.sheetwrap{align-items:end;place-items:end center;padding:0}
+.sheet{background:var(--paper);border:2px solid var(--line);border-bottom:0;border-radius:24px 24px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:520px;display:grid;gap:10px;box-shadow:0 -6px 0 var(--line);animation:up .18s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.6}}
+.sheet h2{margin:0}.sheet .help{margin:0}
+.opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.opt{border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:10px 6px;min-height:64px;font:inherit;cursor:pointer;display:grid;gap:2px;place-items:center}
+.opt b{font-family:Fredoka,sans-serif;font-size:17px}.opt span{font-weight:800;color:var(--muted);font-size:14px}
+.opt.on{background:var(--ink);color:var(--paper)}.opt.on span{color:var(--paper)}
+.stepper{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.stepper label{display:flex;align-items:center;gap:6px;font-weight:800}.stepper input{text-align:center;font-size:20px;font-weight:800}
+.cursednote{margin:0;font-weight:700;color:var(--y)}
+.minbtn{border:0;background:var(--soft);color:var(--ink);border-radius:8px;padding:2px 8px;font:800 14px Nunito,sans-serif;cursor:pointer;min-height:32px}
+@media(prefers-reduced-motion:reduce){.sheet{animation:none}}
 </style></head>
 <body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
 <script src="supabase.js"></script>

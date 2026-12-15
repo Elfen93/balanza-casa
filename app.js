@@ -199,8 +199,8 @@ function viewSettings() {
       <form id="pet" class="stack-form"><label><span>Nombre de la mascota</span><input id="pn" value="${esc(S.h.pet || 'Mochi')}" maxlength="16" required></label><button class="btn">Guardar nombre</button></form></div>
 
     <div class="scard"><h2>Botones de tareas</h2>
-      <p class="help">Son los botones de la pantalla principal. Se pulsan al terminar algo y suman minutos a quien lo hizo.</p>
-      <ul class="rows">${S.tasks.map(t => `<li><span><b>${esc(t.n)}</b><small>${t.m} min · ${t.k === 'c' ? 'Pensar' : 'Hacer'}${t.j ? ' · juntos' : ''}</small></span><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
+      <p class="help">Son los botones de la pantalla principal. Al pulsarlos eliges si fue rápido, normal o a fondo, o pones los minutos exactos. Aquí ajustas cuánto dura «normal»; rápido es la mitad y a fondo el doble.</p>
+      <ul class="rows">${S.tasks.map(t => `<li><span><b>${esc(t.n)}</b><small>${t.k === 'c' ? 'Pensar' : 'Hacer'}${t.j ? ' · juntos' : ''}</small></span><label class="own"><span>Normal</span><select data-tm="${esc(t.id)}">${[...new Set([5, 10, 15, 20, 25, 30, 40, 45, 50, 60, 75, 90, 120, t.m])].sort((a, b) => a - b).map(m => `<option value="${m}" ${m === t.m ? 'selected' : ''}>${fmt(m)}</option>`).join('')}</select></label><button class="x" data-rm="${esc(t.id)}">Quitar</button></li>`).join('')}</ul>
       <form id="add" class="stack-form addbox"><h3>Añadir un botón</h3>
         <label><span>Nombre de la tarea</span><input id="an" required maxlength="40" placeholder="Por ejemplo: regar las plantas"></label>
         <label><span>¿Cuánto se suele tardar?</span><select id="am">${[5, 10, 15, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${m === 15 ? 'selected' : ''}>${fmt(m)}</option>`).join('')}</select></label>
@@ -450,9 +450,8 @@ function viewMain() {
   <section class="band housetoday"><div class="wrap"><h2>La casa hoy</h2><div class="games">${viewPet()}${viewCursed(cursed())}</div></div></section>
   ${viewAgenda()}
   <section class="band" style="padding-top:0"><div class="wrap">
-    <div class="bar-row"><h2 style="margin:0">Apunta lo que acabas de hacer</h2>
-    <label class="toggle"><input type="checkbox" id="tog" ${together ? 'checked' : ''}> Lo hemos hecho juntos</label></div>
-    <div class="grid">${(() => { const cz = cursed(); return S.tasks.map(t => `<button class="task ${cz && cz.t.id === t.id ? 'is-cursed' : ''}" data-t="${esc(t.id)}">${cz && cz.t.id === t.id ? '<span class="tagm cornr">×2 maldita</span>' : ''}<span class="min">${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join(''); })()}</div>
+    <div class="bar-row"><h2 style="margin:0">Apunta lo que acabas de hacer</h2></div>
+    <div class="grid">${(() => { const cz = cursed(); return S.tasks.map(t => `<button class="task ${cz && cz.t.id === t.id ? 'is-cursed' : ''}" data-t="${esc(t.id)}">${cz && cz.t.id === t.id ? '<span class="tagm cornr">×2 maldita</span>' : ''}<span class="min">~${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join(''); })()}</div>
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Esta semana</h2>
@@ -473,14 +472,46 @@ function viewMain() {
   ${viewCards()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Lo último</h2>
-    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.m} min${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : e.g === 'auto' ? ' · <span class="tagm auto">automática</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time>${e.g === 'auto' && e.s ? `<button class="x" data-skip="${esc(e.s)}" data-d="${esc(e.d)}">No se hizo</button>` : `<button class="x" data-del="${esc(e.id)}">Deshacer</button>`}</li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
+    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.id === 'tmp' ? e.m + ' min' : `<button class="minbtn" data-editm="${esc(e.id)}" aria-label="Cambiar minutos">${e.m} min</button>`}${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : e.g === 'auto' ? ' · <span class="tagm auto">automática</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time>${e.g === 'auto' && e.s ? `<button class="x" data-skip="${esc(e.s)}" data-d="${esc(e.d)}">No se hizo</button>` : `<button class="x" data-del="${esc(e.id)}">Deshacer</button>`}</li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
 }
+let sheet = null;
+const r5 = v => Math.max(5, Math.round(v / 5) * 5);
+function viewSheet() {
+  if (!sheet || !S) return '';
+  const stepper = `<div class="stepper"><button class="btn ghost" data-step="-5" aria-label="5 minutos menos">−5</button><label><input id="shm" type="number" min="1" max="300" inputmode="numeric" value="${sheet.m}" aria-label="Minutos"><span>min</span></label><button class="btn ghost" data-step="5" aria-label="5 minutos más">+5</button></div>`;
+  if (sheet.type === 'edit') return `<div class="modal sheetwrap"><div class="sheet"><h2>${esc(sheet.n)}</h2><p class="help">Cambia los minutos que se apuntaron.</p>${stepper}
+    <div class="row2"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="sheetok">Guardar</button></div></div></div>`;
+  const k = S.tasks.find(x => x.id === sheet.id); if (!k) return '';
+  const c = cursed(), cursedHere = c && c.t.id === k.id;
+  const opts = [['Rápido', r5(k.m * 0.5)], ['Normal', k.m], ['A fondo', r5(k.m * 2)]];
+  return `<div class="modal sheetwrap"><div class="sheet"><h2>${esc(k.n)}</h2><p class="help">¿Cuánto has tardado?</p>
+    <div class="opts">${opts.map(([l, m]) => `<button class="opt ${sheet.m === m ? 'on' : ''}" data-pick="${m}"><b>${l}</b><span>${m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '') : m + ' min'}</span></button>`).join('')}</div>
+    <p class="help" style="margin:12px 0 6px">O pon los minutos exactos:</p>${stepper}
+    ${cursedHere ? `<p class="cursednote">Es la tarea maldita: cuenta el doble, <b>${sheet.m * 2} min</b>.</p>` : ''}
+    <label class="check"><input type="checkbox" id="shj" ${sheet.joint ? 'checked' : ''}> Lo hemos hecho juntos</label>
+    <div class="row2"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="sheetok">Apuntar</button></div></div></div>`;
+}
+function sheetOk() {
+  const inp = document.getElementById('shm'); if (inp) sheet.m = Math.max(1, Math.min(300, Math.round(+inp.value || sheet.m)));
+  const sh = sheet; sheet = null;
+  if (sh.type === 'edit') {
+    const e = S.log.find(x => x.id === sh.id); if (e) e.m = sh.m; render();
+    mutate('set_log_minutes', {p_key: KEY, p_id: sh.id, p_minutes: sh.m}, 'Minutos cambiados'); return;
+  }
+  const k = S.tasks.find(x => x.id === sh.id); if (!k || !me) { render(); return; }
+  const jEl = document.getElementById('shj'), joint = jEl ? jEl.checked : sh.joint;
+  const who = joint ? 'xy' : me, c = cursed(), mult = c && c.t.id === k.id ? 2 : 1;
+  S.log.push({id: 'tmp', t: Date.now(), who, n: k.n, m: sh.m * mult, k: k.k, g: mult === 2 ? 'maldita' : null});
+  together = false; confetti(); if (mult === 2) confetti(); render();
+  mutate('add_log', {p_key: KEY, p_task: k.id, p_who: who, p_mult: mult, p_minutes: sh.m}, (mult === 2 ? '¡Maldición rota! ' : CHEERS[Math.floor(Math.random() * CHEERS.length)] + ' ') + '+' + sh.m * mult + ' min');
+}
 function render() {
+  { const j = document.getElementById('shj'); if (j && sheet) sheet.joint = j.checked; const mi = document.getElementById('shm'); if (mi && sheet && document.activeElement === mi) sheet.m = Math.max(1, Math.min(300, +mi.value || sheet.m)); }
   const keep = {sm: pick('sm'), more: document.querySelector('details.more')?.open};
-  root.innerHTML = screen === 'welcome' ? viewWelcome() : screen === 'invite' ? viewInvite() : screen === 'offline' ? viewOffline() : screen === 'settings' && S ? viewSettings() : screen === 'main' && S ? viewMain() : root.innerHTML;
+  root.innerHTML = screen === 'welcome' ? viewWelcome() : screen === 'invite' ? viewInvite() : screen === 'offline' ? viewOffline() : screen === 'settings' && S ? viewSettings() : screen === 'main' && S ? viewMain() + viewSheet() : root.innerHTML;
   if (screen === 'settings' && keep.more) { const d = document.querySelector('details.more'); if (d) d.open = true; }
 }
 function go(to) { screen = to; render(); window.scrollTo(0, 0); }
@@ -502,7 +533,8 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 
 // ---- eventos ----
 root.addEventListener('click', e => {
-  const t = e.target.closest('[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
+  if (e.target.classList && e.target.classList.contains('sheetwrap')) { sheet = null; render(); return; }
+  const t = e.target.closest('[data-pick],[data-step],[data-editm],[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -570,13 +602,15 @@ root.addEventListener('click', e => {
     let i = 0; const iv = setInterval(() => { out.textContent = S.h[i++ % 2 ? 'y' : 'x']; if (i > 12) { clearInterval(iv); rollText = `Le toca a ${N(pick)}`; out.innerHTML = rollText; } }, 90);
     return;
   }
+  if (t.dataset.pick) { sheet.m = +t.dataset.pick; render(); return; }
+  if (t.dataset.step) { sheet.m = Math.max(1, Math.min(300, (sheet.m || 0) + +t.dataset.step)); render(); return; }
+  if (act === 'close') { sheet = null; render(); return; }
+  if (act === 'sheetok') { sheetOk(); return; }
+  if (t.dataset.editm) { const e = S.log.find(x => x.id === t.dataset.editm); if (e) { sheet = {type: 'edit', id: e.id, m: e.m, base: e.m, n: e.n}; render(); } return; }
   if (t.dataset.t) {
     if (!me) { render(); return; }
     const k = S.tasks.find(x => x.id === t.dataset.t); if (!k) return;
-    const who = (together || k.j) ? 'xy' : me, c = cursed(), mult = c && c.t.id === k.id ? 2 : 1;
-    S.log.push({id: 'tmp', t: Date.now(), who, n: k.n, m: k.m * mult, k: k.k, g: mult === 2 ? 'maldita' : null});
-    together = false; confetti(); if (mult === 2) confetti(); render();
-    mutate('add_log', {p_key: KEY, p_task: k.id, p_who: who, p_mult: mult}, (mult === 2 ? '¡Maldición rota! ' : CHEERS[Math.floor(Math.random() * CHEERS.length)] + ' ') + '+' + k.m * mult + ' min');
+    sheet = {type: 'log', id: k.id, m: k.m, base: k.m, joint: together || !!k.j}; render();
     return;
   }
   if (t.dataset.del && t.dataset.del !== 'tmp') { S.log = S.log.filter(x => x.id !== t.dataset.del); render(); mutate('delete_log', {p_key: KEY, p_id: t.dataset.del}, 'Deshecho'); return; }
@@ -585,10 +619,12 @@ root.addEventListener('click', e => {
 root.addEventListener('change', e => {
   if (e.target.id === 'tog') together = e.target.checked;
   if (e.target.name === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
+  if (e.target.dataset.tm) { const k = S.tasks.find(x => x.id === e.target.dataset.tm); if (k) k.m = +e.target.value; render(); mutate('set_task_minutes', {p_key: KEY, p_id: e.target.dataset.tm, p_minutes: +e.target.value}, 'Tiempo normal guardado'); return; }
   if (e.target.dataset.own) { const s = S.sched.find(x => x.id === e.target.dataset.own); if (s) s.owner = e.target.value; render(); mutate('set_schedule_owner', {p_key: KEY, p_id: e.target.dataset.own, p_owner: e.target.value}, 'Guardado'); }
   if (e.target.id === 'tg') setTarget(+e.target.value);
 });
-root.addEventListener('input', e => { if (e.target.id === 'tg') document.getElementById('tv').innerHTML = `<span style="color:var(--x)">${esc(S.h.x)} ${e.target.value}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - e.target.value}%</span>`; });
+root.addEventListener('input', e => {
+  if (e.target.id === 'shm' && sheet) { sheet.m = Math.max(1, Math.min(300, Math.round(+e.target.value || 0))) || sheet.m; document.querySelectorAll('.opt').forEach(b => b.classList.toggle('on', +b.dataset.pick === sheet.m)); const cn = document.querySelector('.cursednote b'); if (cn) cn.textContent = sheet.m * 2 + ' min'; return; } if (e.target.id === 'tg') document.getElementById('tv').innerHTML = `<span style="color:var(--x)">${esc(S.h.x)} ${e.target.value}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - e.target.value}%</span>`; });
 function setTarget(v) { S.h.target = v; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: v}, 'Reparto guardado'); }
 root.addEventListener('submit', async e => {
   e.preventDefault();

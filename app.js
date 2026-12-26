@@ -39,7 +39,7 @@ async function load() {
   try {
     try { if (await rpc('auto_check', {p_key: KEY})) ping(); } catch (e) { if (/hogar_no_encontrado/.test(e.message)) throw e; }
     S = await rpc('get_state', {p_key: KEY});
-    lastSync = Date.now(); loadErr = ''; setTimeout(claimLastWeek, 0);
+    lastSync = Date.now(); loadErr = ''; setTimeout(claimLastWeek, 0); setTimeout(ensurePlan, 0);
     if (screen === 'loading' || screen === 'welcome') screen = 'main';
   } catch (e) {
     if (/hogar_no_encontrado/.test(e.message)) { KEY = null; store.set('balanza-casa', null); screen = 'welcome'; loadErr = 'Ese enlace no corresponde a ninguna casa.'; }
@@ -209,6 +209,8 @@ function viewSettings() {
         <button class="btn">Añadir botón</button>
       </form></div>
 
+    ${viewRoutineSettings()}
+
     <div class="scard"><h2>Tareas con día fijo</h2>
       <p class="help">Lo que toca en días concretos, como la basura. Aparecen arriba en «Toca hoy» con el nombre de quien le toca. Cuando pasa la hora se marcan solas como hechas por esa persona; si no se hizo, pulsad «No se hizo» y quedará pendiente.</p>
       ${hasGarbage ? '' : '<button class="btn" data-act="tpl" style="margin-bottom:14px">Añadir los días de basura de Ichioka 3</button>'}
@@ -368,6 +370,8 @@ function mood() {
   const c = cursed(); if (c && c.age >= 7) { score -= 15; reasons.push(`Nadie hace «${c.t.n}» desde hace ${c.age} días`); }
   for (const f of pendingFavors()) { const d = Math.floor((Date.now() - f.u) / DAY); if (d >= 3) { score -= 15; reasons.push(`«${f.kind}» lleva ${d} días sin cumplirse`); break; } }
   const r = stats(); if (r.T >= 60 && Math.abs(r.dx) > 120) { score -= 20; reasons.push('La balanza está muy descompensada'); }
+  { const yd = ymd(addDays(today, -1)); const missed = (S.asg || []).filter(a => a.day === yd && !asgLog(a) && rById(a.r));
+    if (missed.length) { score -= Math.min(24, missed.length * 8); reasons.push(`Ayer se quedó sin hacer «${rById(missed[0].r).n}»`); } }
   const lastT = S.log.length ? S.log[S.log.length - 1].t : 0;
   if (Date.now() - lastT > 2 * DAY) { score -= 15; reasons.push('Hace dos días que no apuntáis nada'); }
   if (S.log.filter(e => e.t >= today.getTime()).length >= 3) score += 10;
@@ -384,6 +388,162 @@ function viewPet() {
     <p class="bubble">${esc(say)}</p>
     <div class="moodbar" aria-label="Ánimo ${m.score} de 100"><span style="width:${m.score}%"></span></div>
     <p class="help" style="margin:8px 0 0">Se alegra cuando la casa va al día y la balanza está equilibrada. Tócalo.</p></div></div>`;
+}
+
+// ---- rutina de limpieza con reparto automático ----
+const FREQS = [['dia', 'Cada día'], ['semana', 'Cada semana'], ['2semanas', 'Cada 2 semanas'], ['mes', 'Cada mes']];
+const ROUTINE_TPL = [
+  ['Fregar los platos', 'dia', 1, 20], ['Recoger la cocina', 'dia', 1, 10], ['Ordenar el salón', 'dia', 1, 10],
+  ['Limpiar el baño', 'semana', 1, 40], ['Aspirar y fregar suelos', 'semana', 1, 40], ['Lavadora y tender', 'semana', 3, 30],
+  ['Cambiar las sábanas', 'semana', 1, 20], ['Limpiar la cocina a fondo', 'semana', 1, 45], ['Quitar el polvo', 'semana', 1, 20],
+  ['Limpiar espejos y cristales', '2semanas', 1, 20], ['Limpiar el microondas', '2semanas', 1, 15],
+  ['Limpiar la nevera', 'mes', 1, 30], ['Limpiar el horno', 'mes', 1, 30], ['Limpiar las ventanas', 'mes', 1, 45]
+];
+const freqTxt = r => r.freq === 'dia' ? 'cada día' : r.freq === 'semana' ? (r.veces > 1 ? `${r.veces} veces por semana` : 'cada semana') : r.freq === '2semanas' ? 'cada 2 semanas' : 'cada mes';
+const wkOf = ts => ymd(new Date(weekStart(ts)));
+const rById = id => (S.routine || []).find(r => r.id === id);
+const asgLog = a => S.log.find(e => e.a === a.id);
+let routineFilter = null, planning = {};
+function planWeek(ws, fromIdx) {
+  const wk = ymd(new Date(ws)), asg = S.asg || [], occ = [];
+  const doneHere = asg.filter(a => a.w === wk && asgLog(a));
+  const prevWeeks = n => { const out = new Set(); for (let i = 1; i <= n; i++) out.add(ymd(new Date(ws - i * 7 * DAY))); return out; };
+  for (const r of S.routine || []) {
+    const doneR = doneHere.filter(a => a.r === r.id);
+    if (r.freq === 'dia') {
+      for (let i = fromIdx; i < 7; i++) { const d = ymd(addDays(new Date(ws), i)); if (!doneR.some(a => a.day === d)) occ.push({r, day: d}); }
+      continue;
+    }
+    let need = 1;
+    if (r.freq === 'semana') need = fromIdx > 0 && !asg.some(a => a.w !== wk) ? Math.max(1, Math.round(r.veces * (7 - fromIdx) / 7)) : r.veces; // la primera semana, empezada a mitad, lleva menos
+    if (r.freq === '2semanas' && asg.some(a => a.r === r.id && prevWeeks(1).has(a.w))) need = 0;
+    if (r.freq === 'mes' && asg.some(a => a.r === r.id && prevWeeks(3).has(a.w))) need = 0;
+    need -= doneR.length;
+    for (let i = 0; i < need; i++) occ.push({r, day: null});
+  }
+  // carga de partida: lo ya hecho esta semana, la mitad de la diferencia de la semana pasada y la basura prevista
+  const done = weekSums(ws), prev = weekSums(ws - 7 * DAY), t = S.h.target / 100;
+  let lx = done.x, ly = done.y;
+  const pT = prev.x + prev.y; if (pT >= 60) { const dx = prev.x - pT * t; if (dx > 0) lx += dx * 0.5; else ly += -dx * 0.5; }
+  for (let i = fromIdx; i < 7; i++) {
+    const d = addDays(new Date(ws), i);
+    for (const s of S.sched || []) if (s.mode === 'dias' && s.days.includes(dow(d)) && !doneOn(s, d)) { const o = ownerOn(s, d); if (o === 'x' || o === 'xy') lx += s.m; if (o === 'y' || o === 'xy') ly += s.m; }
+  }
+  occ.sort((a, b) => b.r.m - a.r.m || a.r.n.localeCompare(b.r.n) || String(a.day).localeCompare(String(b.day)));
+  const items = [];
+  for (const o of occ) {
+    let best = null;
+    for (const c of ['x', 'y']) {
+      const nx = lx + (c === 'x' ? o.r.m : 0), ny = ly + (c === 'y' ? o.r.m : 0);
+      const share = nx / ((nx + ny) || 1), pref = c === 'x' ? o.r.px : o.r.py;
+      let score = Math.abs(share - t) + (pref === -1 ? 0.08 : pref === 1 ? -0.04 : 0);
+      if (o.day) { const yd = ymd(addDays(new Date(o.day + 'T00:00:00'), -1)); if (items.some(it => it.r === o.r.id && it.day === yd && it.who === c)) score += 0.02; }
+      if (!best || score < best.score - 1e-9) best = {c, score};
+    }
+    items.push({r: o.r.id, day: o.day, who: best.c});
+    if (best.c === 'x') lx += o.r.m; else ly += o.r.m;
+  }
+  return items;
+}
+async function ensurePlan() {
+  if (!S || !(S.routine || []).length) return;
+  const ws = weekStart(Date.now()), wk = ymd(new Date(ws));
+  if ((S.asg || []).some(a => a.w === wk) || planning[wk]) return;
+  planning[wk] = true;
+  const fromIdx = dow(new Date());
+  try { await rpc('save_plan', {p_key: KEY, p_week: wk, p_items: planWeek(ws, fromIdx), p_replace: false}); ping(); await load(); } catch (e) { planning[wk] = false; }
+}
+async function replan(msg) {
+  const ws = weekStart(Date.now()), wk = ymd(new Date(ws));
+  try { await rpc('save_plan', {p_key: KEY, p_week: wk, p_items: planWeek(ws, dow(new Date())), p_replace: true}); ping(); if (msg) toast(msg); }
+  catch (e) { toast('No se ha podido repartir. ¿Hay conexión?'); }
+  await load();
+}
+function asgRow(a, today) {
+  const r = rById(a.r); if (!r) return '';
+  const lg = asgLog(a), who = lg ? lg.who : a.who, oth = a.who === 'x' ? 'y' : 'x';
+  const chip = `<span class="chip" style="--c:${who === 'xy' ? 'var(--ink)' : col(who)}">${who === 'xy' ? 'Hecho juntos' : (lg ? 'Hecho por ' : 'Le toca a ') + esc(S.h[who])}</span>`;
+  const late = !lg && a.day && a.day < today;
+  const btns = lg ? `<button class="x" data-del="${esc(lg.id)}">Deshacer</button>`
+    : `<span class="abtns"><button class="btn small" data-adone="${esc(a.id)}">Hecho</button><button class="x" data-aswap="${esc(a.id)}">Pasar a ${esc(S.h[oth])}</button></span>`;
+  return `<li class="${lg ? 'done' : ''}"><span class="what"><b>${esc(r.n)}</b><small>~${fmt(r.m)} · ${freqTxt(r)}${late ? ' · <span class="err">se quedó sin hacer</span>' : ''}</small>${chip}</span>${btns}</li>`;
+}
+function viewRoutine() {
+  if (!S.routine) return ''; // el servidor aún no tiene la rutina
+  if (!(S.routine || []).length) return `<section class="band" style="padding-top:0"><div class="wrap"><h2>Rutina de la semana</h2>
+    <div class="pc"><p style="margin:0 0 12px"><b>Todavía no tenéis rutina.</b> La app reparte cada lunes las tareas de la semana entre los dos, según vuestro objetivo y lo que odia cada uno.</p>
+    <button class="btn" data-act="rtpl">Empezar con la rutina básica</button><p class="help" style="margin:10px 0 0">Luego la cambiáis en Ajustes → Rutina de limpieza.</p></div></div></section>`;
+  const today = ymd(new Date()), wk = wkOf(Date.now());
+  const all = (S.asg || []).filter(a => a.w === wk && rById(a.r));
+  const f = routineFilter || (me ? 'mio' : 'todo');
+  const vis = all.filter(a => f === 'todo' || a.who === me || (asgLog(a) && asgLog(a).who === me));
+  const done = all.filter(a => asgLog(a)).length;
+  const plan = {x: 0, y: 0}; for (const a of all) plan[a.who] += rById(a.r).m;
+  const hoy = vis.filter(a => a.day === today), semana = vis.filter(a => !a.day), atras = vis.filter(a => a.day && a.day < today && !asgLog(a));
+  const futuras = vis.filter(a => a.day && a.day > today).length;
+  const list = (title, arr) => arr.length ? `<h3 class="rh">${title}</h3><ul class="ag rlist">${[...arr].sort((a, b) => !!asgLog(a) - !!asgLog(b)).map(a => asgRow(a, today)).join('')}</ul>` : '';
+  return `<section class="band" style="padding-top:0"><div class="wrap">
+    <div class="bar-row"><h2 style="margin:0">Rutina de la semana</h2>${me ? seg('rf', [['mio', 'Lo mío'], ['todo', 'Todo']], f) : ''}</div>
+    <div class="pc rsum"><div class="split"><span><b>${done}</b> de ${all.length} hechas</span><span class="help" style="margin:0">Reparto: <b style="color:var(--x)">${esc(S.h.x)} ${fmt(plan.x)}</b> · <b style="color:var(--y)">${esc(S.h.y)} ${fmt(plan.y)}</b></span></div>
+      <div class="moodbar" style="margin-top:8px"><span style="width:${all.length ? Math.round(done / all.length * 100) : 0}%;background:var(--ink)"></span></div></div>
+    ${!all.length ? '<p class="help">Repartiendo la semana…</p>' : ''}
+    ${list('Hoy', hoy)}${list('Durante la semana', semana)}${list('Pendiente de días anteriores', atras)}
+    ${futuras ? `<p class="help">Y ${futuras} tarea${futuras > 1 ? 's' : ''} diaria${futuras > 1 ? 's' : ''} más en los próximos días.</p>` : ''}
+    ${all.length && !hoy.length && !semana.length && !atras.length ? `<p class="help">${f === 'mio' ? 'Nada pendiente para ti hoy. ¡A descansar!' : 'Nada pendiente hoy.'}</p>` : ''}
+  </div></section>`;
+}
+function viewRoutineSettings() {
+  if (!S.routine) return '';
+  const R = S.routine || [];
+  return `<div class="scard"><h2>Rutina de limpieza</h2>
+      <p class="help">Las tareas que se repiten. Cada lunes la app las reparte entre los dos para acercarse a vuestro objetivo, teniendo en cuenta lo que ya ha hecho cada uno, la basura que le toca y las tareas que cada uno odia.</p>
+      ${R.length ? '' : '<button class="btn" data-act="rtpl" style="margin-bottom:14px">Empezar con la rutina básica</button>'}
+      <ul class="rows">${R.map(r => { const myPref = me === 'x' ? r.px : me === 'y' ? r.py : 0; return `<li><span><b>${esc(r.n)}</b><small>${freqTxt(r)}</small></span>
+        <label class="own"><span>Dura</span><select data-rtm="${esc(r.id)}">${[...new Set([5, 10, 15, 20, 25, 30, 40, 45, 60, 75, 90, 120, r.m])].sort((a, b) => a - b).map(m => `<option value="${m}" ${m === r.m ? 'selected' : ''}>${fmt(m)}</option>`).join('')}</select></label>
+        ${me ? `<label class="own"><span>A ti</span><select data-rpref="${esc(r.id)}"><option value="1" ${myPref === 1 ? 'selected' : ''}>Me gusta</option><option value="0" ${myPref === 0 ? 'selected' : ''}>Normal</option><option value="-1" ${myPref === -1 ? 'selected' : ''}>La odio</option></select></label>` : ''}
+        <button class="x" data-rrm="${esc(r.id)}">Quitar</button></li>`; }).join('')}</ul>
+      ${R.length ? '<p class="help">«A ti» solo lo ve cada uno en su móvil: si marcas que odias una tarea, el reparto intentará dártela menos.</p>' : ''}
+      <form id="addR" class="stack-form addbox"><h3>Añadir a la rutina</h3>
+        <label><span>Tarea</span><input id="rn" required maxlength="40" placeholder="Por ejemplo: regar las plantas"></label>
+        <div><span class="lab">¿Cada cuánto?</span>${seg('rfq', FREQS, 'semana')}</div>
+        <label id="rvL"><span>¿Cuántas veces por semana?</span><select id="rv">${[1, 2, 3, 4, 5, 6].map(v => `<option value="${v}">${v}</option>`).join('')}</select></label>
+        <label><span>¿Cuánto se suele tardar?</span><select id="rm">${[5, 10, 15, 20, 30, 45, 60, 90].map(m => `<option value="${m}" ${m === 20 ? 'selected' : ''}>${fmt(m)}</option>`).join('')}</select></label>
+        <button class="btn">Añadir</button>
+      </form>
+      ${R.length ? '<button class="btn ghost" data-act="replan" style="margin-top:14px;width:100%">Rehacer el reparto de esta semana</button><p class="help" style="margin-top:8px">Vuelve a repartir lo que queda de semana. Lo ya hecho se queda como está.</p>' : ''}
+    </div>`;
+}
+
+// ---- botones de tareas ordenados ----
+let taskQuery = '', openCats = null;
+const CATS = [['top', 'Las que más usáis'], ['cocina', 'Cocina'], ['limpieza', 'Limpieza'], ['ropa', 'Ropa'], ['compras', 'Compras y casa'], ['pensar', 'Pensar y organizar'], ['otras', 'Otras']];
+const norm = x => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function catOf(t) {
+  const n = norm(t.n);
+  if (t.k === 'c') return 'pensar';
+  if (/lavadora|tender|ropa|sabanas|planchar|doblar|toallas|cortinas/.test(n)) return 'ropa';
+  if (/cocinar|platos|cocina|microondas|horno|nevera|lavavajillas|desayuno|cena|comida/.test(n)) return 'cocina';
+  if (/super|compra|comprar|cosas para casa|recado/.test(n)) return 'compras';
+  if (/limpiar|aspirar|fregar|polvo|bano|basura|ventana|espejo|cristal|suelo|ordenar|recoger|barrer/.test(n)) return 'limpieza';
+  return 'otras';
+}
+function taskBtn(t, cz) {
+  const c = cz && cz.t.id === t.id;
+  return `<button class="task ${c ? 'is-cursed' : ''}" data-t="${esc(t.id)}">${c ? '<span class="tagm cornr">×2 maldita</span>' : ''}<span class="min">~${t.m} min</span><b>${esc(t.n)}</b>${t.j ? '<span class="tag">Juntos</span>' : ''}</button>`;
+}
+function viewTaskGroups() {
+  const cz = cursed(), q = norm(taskQuery.trim());
+  if (q) {
+    const hits = S.tasks.filter(t => norm(t.n).includes(q));
+    return hits.length ? `<div class="grid">${hits.map(t => taskBtn(t, cz)).join('')}</div>` : `<p class="help">Ninguna tarea se llama así. Puedes crearla en Ajustes → Botones de tareas.</p>`;
+  }
+  const since = Date.now() - 30 * DAY, uses = {};
+  for (const e of S.log) if (e.t >= since && !e.s && !e.a && !e.g) uses[e.n] = (uses[e.n] || 0) + 1;
+  const top = S.tasks.filter(t => uses[t.n] >= 2).sort((a, b) => uses[b.n] - uses[a.n]).slice(0, 6);
+  const groups = {top}; for (const t of S.tasks) (groups[catOf(t)] = groups[catOf(t)] || []).push(t);
+  if (cz && !top.some(t => t.id === cz.t.id)) top.unshift(cz.t);
+  if (!openCats) openCats = new Set([top.length ? 'top' : 'limpieza']);
+  return CATS.filter(([k]) => (groups[k] || []).length).map(([k, label]) => `<details class="tcat" data-cat="${k}" ${openCats.has(k) ? 'open' : ''}><summary><span>${label}</span><small>${groups[k].length}</small></summary><div class="grid">${groups[k].map(t => taskBtn(t, cz)).join('')}</div></details>`).join('');
 }
 
 // ---- pantallas ----
@@ -449,9 +609,11 @@ function viewMain() {
   </div></section>
   <section class="band housetoday"><div class="wrap"><h2>La casa hoy</h2><div class="games">${viewPet()}${viewCursed(cursed())}</div></div></section>
   ${viewAgenda()}
+  ${viewRoutine()}
   <section class="band" style="padding-top:0"><div class="wrap">
     <div class="bar-row"><h2 style="margin:0">Apunta lo que acabas de hacer</h2></div>
-    <div class="grid">${(() => { const cz = cursed(); return S.tasks.map(t => `<button class="task ${cz && cz.t.id === t.id ? 'is-cursed' : ''}" data-t="${esc(t.id)}">${cz && cz.t.id === t.id ? '<span class="tagm cornr">×2 maldita</span>' : ''}<span class="min">~${t.m} min</span><b>${esc(t.n)}</b><span class="tag ${t.k === 'c' ? 'c' : ''}">${t.k === 'c' ? 'Carga mental' : 'Hacer'}</span>${t.j ? ' <span class="tag">Juntos</span>' : ''}</button>`).join(''); })()}</div>
+    <div class="tsearch"><input id="qs" type="search" placeholder="Buscar tarea…" value="${esc(taskQuery)}" autocomplete="off" aria-label="Buscar tarea"></div>
+    <div id="taskgrid">${viewTaskGroups()}</div>
   </div></section>
   <section class="band" style="padding-top:0"><div class="wrap">
     <h2>Esta semana</h2>
@@ -484,8 +646,8 @@ function viewSheet() {
   const stepper = `<div class="stepper"><button class="btn ghost" data-step="-5" aria-label="5 minutos menos">−5</button><label><input id="shm" type="number" min="1" max="300" inputmode="numeric" value="${sheet.m}" aria-label="Minutos"><span>min</span></label><button class="btn ghost" data-step="5" aria-label="5 minutos más">+5</button></div>`;
   if (sheet.type === 'edit') return `<div class="modal sheetwrap"><div class="sheet"><h2>${esc(sheet.n)}</h2><p class="help">Cambia los minutos que se apuntaron.</p>${stepper}
     <div class="row2"><button class="btn ghost" data-act="close">Cancelar</button><button class="btn" data-act="sheetok">Guardar</button></div></div></div>`;
-  const k = S.tasks.find(x => x.id === sheet.id); if (!k) return '';
-  const c = cursed(), cursedHere = c && c.t.id === k.id;
+  const k = sheet.type === 'asg' ? rById((S.asg.find(a => a.id === sheet.id) || {}).r) : S.tasks.find(x => x.id === sheet.id); if (!k) return '';
+  const c = cursed(), cursedHere = sheet.type !== 'asg' && c && c.t.id === k.id;
   const opts = [['Rápido', r5(k.m * 0.5)], ['Normal', k.m], ['A fondo', r5(k.m * 2)]];
   return `<div class="modal sheetwrap"><div class="sheet"><h2>${esc(k.n)}</h2><p class="help">¿Cuánto has tardado?</p>
     <div class="opts">${opts.map(([l, m]) => `<button class="opt ${sheet.m === m ? 'on' : ''}" data-pick="${m}"><b>${l}</b><span>${m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '') : m + ' min'}</span></button>`).join('')}</div>
@@ -501,7 +663,16 @@ function sheetOk() {
     const e = S.log.find(x => x.id === sh.id); if (e) e.m = sh.m; render();
     mutate('set_log_minutes', {p_key: KEY, p_id: sh.id, p_minutes: sh.m}, 'Minutos cambiados'); return;
   }
+  if (sh.type === 'asg') {
+    const a = S.asg.find(x => x.id === sh.id), r = a && rById(a.r); if (!r || !me) { render(); return; }
+    const jEl = document.getElementById('shj'), who = jEl && jEl.checked ? 'xy' : me;
+    S.log.push({id: 'tmp', t: Date.now(), who, n: r.n, m: sh.m, k: r.k, a: a.id}); confetti(); render();
+    mutate('done_assignment', {p_key: KEY, p_id: a.id, p_who: who, p_minutes: sh.m}, (who !== 'xy' && who !== a.who ? '¡Cubriste a ' + S.h[a.who] + '! ' : CHEERS[Math.floor(Math.random() * CHEERS.length)] + ' ') + '+' + sh.m + ' min'); return;
+  }
   const k = S.tasks.find(x => x.id === sh.id); if (!k || !me) { render(); return; }
+  { const today = ymd(new Date()), wk = wkOf(Date.now());
+    const match = (S.asg || []).find(a => a.w === wk && !asgLog(a) && (!a.day || a.day === today) && rById(a.r) && norm(rById(a.r).n) === norm(k.n));
+    if (match) { sheet = {type: 'asg', id: match.id, m: sh.m}; const jEl = document.getElementById('shj'); sheetOk.joint = jEl && jEl.checked; return sheetOk(); } }
   const jEl = document.getElementById('shj'), joint = jEl ? jEl.checked : sh.joint;
   const who = joint ? 'xy' : me, c = cursed(), mult = c && c.t.id === k.id ? 2 : 1;
   S.log.push({id: 'tmp', t: Date.now(), who, n: k.n, m: sh.m * mult, k: k.k, g: mult === 2 ? 'maldita' : null});
@@ -534,7 +705,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 // ---- eventos ----
 root.addEventListener('click', e => {
   if (e.target.classList && e.target.classList.contains('sheetwrap')) { sheet = null; render(); return; }
-  const t = e.target.closest('[data-pick],[data-step],[data-editm],[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
+  const t = e.target.closest('[data-adone],[data-aswap],[data-rrm],[data-pick],[data-step],[data-editm],[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -602,6 +773,15 @@ root.addEventListener('click', e => {
     let i = 0; const iv = setInterval(() => { out.textContent = S.h[i++ % 2 ? 'y' : 'x']; if (i > 12) { clearInterval(iv); rollText = `Le toca a ${N(pick)}`; out.innerHTML = rollText; } }, 90);
     return;
   }
+  if (t.dataset.adone) { if (!me) { render(); return; } const a = S.asg.find(x => x.id === t.dataset.adone), r = a && rById(a.r); if (r) { sheet = {type: 'asg', id: a.id, m: r.m, base: r.m, joint: false}; render(); } return; }
+  if (t.dataset.aswap) { const a = S.asg.find(x => x.id === t.dataset.aswap); if (!a) return; a.who = a.who === 'x' ? 'y' : 'x'; render(); mutate('set_assignment_who', {p_key: KEY, p_id: a.id, p_who: a.who}, 'Ahora le toca a ' + S.h[a.who]); return; }
+  if (t.dataset.rrm) { S.routine = S.routine.filter(x => x.id !== t.dataset.rrm); render(); (async () => { try { await rpc('remove_routine', {p_key: KEY, p_id: t.dataset.rrm}); ping(); toast('Quitada de la rutina'); } catch (er) { toast('No se ha guardado. ¿Hay conexión?'); } load(); })(); return; }
+  if (act === 'replan') { replan('Semana repartida de nuevo'); return; }
+  if (act === 'rtpl') {
+    t.disabled = true; t.textContent = 'Creando la rutina…';
+    (async () => { try { for (const [n, f, v, m] of ROUTINE_TPL) await rpc('add_routine', {p_key: KEY, p_n: n, p_freq: f, p_veces: v, p_m: m, p_k: 'h'}); S = await rpc('get_state', {p_key: KEY}); await replan('¡Rutina creada y repartida!'); } catch (er) { toast('No se ha podido crear. ¿Hay conexión?'); load(); } })();
+    return;
+  }
   if (t.dataset.pick) { sheet.m = +t.dataset.pick; render(); return; }
   if (t.dataset.step) { sheet.m = Math.max(1, Math.min(300, (sheet.m || 0) + +t.dataset.step)); render(); return; }
   if (act === 'close') { sheet = null; render(); return; }
@@ -616,14 +796,20 @@ root.addEventListener('click', e => {
   if (t.dataset.del && t.dataset.del !== 'tmp') { S.log = S.log.filter(x => x.id !== t.dataset.del); render(); mutate('delete_log', {p_key: KEY, p_id: t.dataset.del}, 'Deshecho'); return; }
   if (t.dataset.rm) { S.tasks = S.tasks.filter(x => x.id !== t.dataset.rm); render(); mutate('remove_task', {p_key: KEY, p_id: t.dataset.rm}); return; }
 });
+root.addEventListener('toggle', e => { const d = e.target; if (d.classList && d.classList.contains('tcat') && openCats) { if (d.open) openCats.add(d.dataset.cat); else openCats.delete(d.dataset.cat); } }, true);
 root.addEventListener('change', e => {
   if (e.target.id === 'tog') together = e.target.checked;
   if (e.target.name === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
+  if (e.target.name === 'rf') { routineFilter = e.target.value; render(); return; }
+  if (e.target.name === 'rfq') { const l = document.getElementById('rvL'); if (l) l.hidden = e.target.value !== 'semana'; return; }
+  if (e.target.dataset.rtm) { const r = rById(e.target.dataset.rtm); if (r) r.m = +e.target.value; render(); mutate('set_routine', {p_key: KEY, p_id: e.target.dataset.rtm, p_m: +e.target.value, p_pref_who: null, p_pref: null}, 'Guardado'); return; }
+  if (e.target.dataset.rpref) { const r = rById(e.target.dataset.rpref); if (r && me) r[me === 'x' ? 'px' : 'py'] = +e.target.value; render(); mutate('set_routine', {p_key: KEY, p_id: e.target.dataset.rpref, p_m: null, p_pref_who: me, p_pref: +e.target.value}, 'Preferencia guardada'); return; }
   if (e.target.dataset.tm) { const k = S.tasks.find(x => x.id === e.target.dataset.tm); if (k) k.m = +e.target.value; render(); mutate('set_task_minutes', {p_key: KEY, p_id: e.target.dataset.tm, p_minutes: +e.target.value}, 'Tiempo normal guardado'); return; }
   if (e.target.dataset.own) { const s = S.sched.find(x => x.id === e.target.dataset.own); if (s) s.owner = e.target.value; render(); mutate('set_schedule_owner', {p_key: KEY, p_id: e.target.dataset.own, p_owner: e.target.value}, 'Guardado'); }
   if (e.target.id === 'tg') setTarget(+e.target.value);
 });
 root.addEventListener('input', e => {
+  if (e.target.id === 'qs') { taskQuery = e.target.value; const g = document.getElementById('taskgrid'); if (g) g.innerHTML = viewTaskGroups(); return; }
   if (e.target.id === 'shm' && sheet) { sheet.m = Math.max(1, Math.min(300, Math.round(+e.target.value || 0))) || sheet.m; document.querySelectorAll('.opt').forEach(b => b.classList.toggle('on', +b.dataset.pick === sheet.m)); const cn = document.querySelector('.cursednote b'); if (cn) cn.textContent = sheet.m * 2 + ' min'; return; } if (e.target.id === 'tg') document.getElementById('tv').innerHTML = `<span style="color:var(--x)">${esc(S.h.x)} ${e.target.value}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - e.target.value}%</span>`; });
 function setTarget(v) { S.h.target = v; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: v}, 'Reparto guardado'); }
 root.addEventListener('submit', async e => {
@@ -646,6 +832,11 @@ root.addEventListener('submit', async e => {
   }
   if (id === 'pet') { S.h.pet = v('pn') || S.h.pet; render(); mutate('set_pet', {p_key: KEY, p_name: S.h.pet}, 'Nombre guardado'); }
   if (id === 'names') { S.h.x = v('nx') || S.h.x; S.h.y = v('ny') || S.h.y; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Nombres guardados'); }
+  if (id === 'addR') {
+    const f = pick('rfq') || 'semana';
+    try { await rpc('add_routine', {p_key: KEY, p_n: v('rn'), p_freq: f, p_veces: f === 'semana' ? +v('rv') : 1, p_m: +v('rm') || 20, p_k: 'h'}); S = await rpc('get_state', {p_key: KEY}); await replan('Añadida y repartida'); }
+    catch (er) { toast('No se ha guardado. ¿Hay conexión?'); }
+  }
   if (id === 'addS') {
     const mode = pick('sm'), days = [...document.querySelectorAll('#sdays input:checked')].map(x => +x.value);
     if (mode === 'dias' && !days.length) { toast('Elige al menos un día'); return; }

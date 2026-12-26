@@ -203,6 +203,18 @@ input[type=range]{padding:0;border:0;accent-color:var(--x)}
 .cursednote{margin:0;font-weight:700;color:var(--y)}
 .minbtn{border:0;background:var(--soft);color:var(--ink);border-radius:8px;padding:2px 8px;font:800 14px Nunito,sans-serif;cursor:pointer;min-height:32px}
 @media(prefers-reduced-motion:reduce){.sheet{animation:none}}
+.rh{font-size:18px;margin:16px 0 4px}
+.rlist li{align-items:center}.abtns{display:grid;gap:2px;justify-items:end}
+.rsum{margin-bottom:6px}.rsum .split{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tsearch{margin-bottom:12px}.tsearch input{border-radius:999px;padding-left:16px}
+.tcat{border:0;border-radius:0;padding:0;background:none;margin:0 0 8px}
+.tcat summary{display:flex;justify-content:space-between;align-items:center;font-family:Fredoka,sans-serif;font-size:19px;font-weight:600;padding:10px 4px;border-bottom:2px solid color-mix(in srgb,var(--line) 25%,transparent);cursor:pointer;min-height:44px}
+.tcat summary{list-style:none}.tcat summary::-webkit-details-marker{display:none}
+.tcat summary span::before{content:"";display:inline-block;width:8px;height:8px;border-right:3px solid currentColor;border-bottom:3px solid currentColor;transform:rotate(-45deg);margin:0 12px 2px 2px;transition:transform .15s}
+.tcat[open] summary span::before{transform:rotate(45deg)}
+.tcat summary small{font:800 13px Nunito,sans-serif;color:var(--muted);background:var(--soft);border-radius:999px;padding:1px 9px}
+.tcat[open] summary{margin-bottom:12px}
+.tcat .grid{margin-bottom:6px}
 </style></head>
 <body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
 <script src="supabase.js"></script>

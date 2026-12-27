@@ -215,6 +215,22 @@ input[type=range]{padding:0;border:0;accent-color:var(--x)}
 .tcat summary small{font:800 13px Nunito,sans-serif;color:var(--muted);background:var(--soft);border-radius:999px;padding:1px 9px}
 .tcat[open] summary{margin-bottom:12px}
 .tcat .grid{margin-bottom:6px}
+.histbox{border:2px solid var(--line);border-radius:20px;padding:4px 16px 12px;background:var(--card)}
+.histbox>summary{list-style:none;cursor:pointer;padding:12px 0;min-height:44px}.histbox>summary::-webkit-details-marker{display:none}
+.histbox>summary span{display:grid;gap:2px}.histbox>summary b{font-family:Fredoka,sans-serif;font-size:22px;font-weight:600}
+.histbox>summary b::after{content:"Ver";float:right;font:800 14px Nunito,sans-serif;color:var(--muted);margin-top:6px}.histbox[open]>summary b::after{content:"Ocultar"}
+.histbox>summary small{color:var(--muted);font-weight:700;font-size:14px}
+.wnav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;margin:4px 0 12px;text-align:center}
+.wnav b{display:grid;font-family:Fredoka,sans-serif;font-size:18px}.wnav small{font:700 13px Nunito,sans-serif;color:var(--muted)}
+.wnav .btn{font-size:22px;padding:4px 16px}.wnav .btn[disabled]{opacity:.35}
+.histbody{margin-top:10px}
+.tsum{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.tsh{display:flex;justify-content:space-between;gap:10px;font-size:16px}.tsh span{font-weight:800;white-space:nowrap}
+.bar.thin{height:10px;margin:6px 0 4px}
+.tsp{margin:0;font-size:15px}.tsp small{color:var(--muted);font-weight:700}
+.recap{background:var(--card);border:2px solid var(--line);border-radius:22px;padding:18px;box-shadow:6px 6px 0 var(--line)}
+.recap .split{justify-content:space-between}.recap h3{font-size:17px;margin:0 0 4px}
+.rtop{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:15px}.rtop small{color:var(--muted)}
 </style></head>
 <body><div id="root"><div class="welcome"><div class="box"><h1>La balanza de casa</h1><p>Cargando…</p></div></div></div>
 <script src="supabase.js"></script>

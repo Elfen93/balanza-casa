@@ -249,7 +249,7 @@ function viewSettings() {
       <p class="help" style="margin-top:10px">Salir no borra nada: podéis volver a entrar con el enlace.</p></div>
   </div></section>`;
 }
-const fmt = m => m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0).replace('.', ',') + ' h' : m + ' min';
+const fmt = m => { m = Math.round(m); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 : '') : m + ' min'; };
 
 // ---- dibujo de la balanza ----
 function scale(mx, my, diff, nx, ny) {
@@ -546,6 +546,69 @@ function viewTaskGroups() {
   return CATS.filter(([k]) => (groups[k] || []).length).map(([k, label]) => `<details class="tcat" data-cat="${k}" ${openCats.has(k) ? 'open' : ''}><summary><span>${label}</span><small>${groups[k].length}</small></summary><div class="grid">${groups[k].map(t => taskBtn(t, cz)).join('')}</div></details>`).join('');
 }
 
+// ---- historial de la semana y resumen del domingo ----
+let histOff = 0, histMode = 'tarea', histOpen = false;
+const histRow = e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.id === 'tmp' ? e.m + ' min' : `<button class="minbtn" data-editm="${esc(e.id)}" aria-label="Cambiar minutos">${e.m} min</button>`}${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : e.g === 'auto' ? ' · <span class="tagm auto">automática</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time>${e.g === 'auto' && e.s ? `<button class="x" data-skip="${esc(e.s)}" data-d="${esc(e.d)}">No se hizo</button>` : `<button class="x" data-del="${esc(e.id)}">Deshacer</button>`}</li>`;
+const weekLog = ws => S.log.filter(e => e.t >= ws && e.t < ws + 7 * DAY);
+function byTask(list) {
+  const g = {};
+  for (const e of list) { const k = e.n; const r = g[k] = g[k] || {n: e.n, x: 0, y: 0, xy: 0, cx: 0, cy: 0, cxy: 0}; r[e.who] += e.m; r['c' + e.who]++; }
+  return Object.values(g).sort((a, b) => (b.x + b.y + b.xy) - (a.x + a.y + a.xy));
+}
+const vez = n => n === 1 ? '1 vez' : n + ' veces';
+function taskSumRow(r) {
+  const T = r.x + r.y + r.xy || 1, parts = [];
+  if (r.y) parts.push(`<b style="color:var(--y)">${esc(S.h.y)} ${fmt(r.y)}</b> <small>(${vez(r.cy)})</small>`);
+  if (r.x) parts.push(`<b style="color:var(--x)">${esc(S.h.x)} ${fmt(r.x)}</b> <small>(${vez(r.cx)})</small>`);
+  if (r.xy) parts.push(`<b>Juntos ${fmt(r.xy)}</b> <small>(${vez(r.cxy)})</small>`);
+  if (r.x && r.y && r.y < r.x) parts.unshift(parts.splice(1, 1)[0]);
+  return `<li><div class="tsh"><b>${esc(r.n)}</b><span>${fmt(r.x + r.y + r.xy)}</span></div>
+    <div class="bar thin"><span style="width:${r.x / T * 100}%;background:var(--x)"></span><span style="width:${r.xy / T * 100}%;background:var(--ink)"></span><span style="flex:1;background:${r.y ? 'var(--y)' : 'transparent'}"></span></div>
+    <p class="tsp">${parts.join(' · ')}</p></li>`;
+}
+function viewHistory() {
+  const ws = weekStart(Date.now()) - histOff * 7 * DAY, list = weekLog(ws), sums = weekSums(ws);
+  const d0 = new Date(ws), d6 = addDays(d0, 6), oldest = S.log.length ? S.log[0].t : Date.now();
+  const canOlder = ws - 7 * DAY + 7 * DAY > oldest && histOff < 9, label = histOff === 0 ? 'Esta semana' : histOff === 1 ? 'La semana pasada' : `Semana del ${d0.getDate()}/${d0.getMonth() + 1}`;
+  let body = '';
+  if (!list.length) body = '<p class="help">No hay nada apuntado esta semana.</p>';
+  else if (histMode === 'tarea') body = `<ul class="tsum">${byTask(list).map(taskSumRow).join('')}</ul>`;
+  else {
+    const days = {}; for (const e of [...list].sort((a, b) => b.t - a.t)) { const k = ymd(new Date(e.t)); (days[k] = days[k] || []).push(e); }
+    body = Object.entries(days).map(([k, es]) => { const d = new Date(k + 'T00:00:00'); return `<h3 class="rh">${DOWL[dow(d)]} ${d.getDate()}/${d.getMonth() + 1}</h3><ul class="hist">${es.map(histRow).join('')}</ul>`; }).join('');
+  }
+  return `<section class="band" style="padding-top:0"><div class="wrap"><details id="histd" class="histbox" ${histOpen ? 'open' : ''}>
+    <summary><span><b>Lo hecho</b><small>${label} · ${list.length} tarea${list.length === 1 ? '' : 's'} · ${esc(S.h.x)} ${fmt(sums.x)} · ${esc(S.h.y)} ${fmt(sums.y)}</small></span></summary>
+    <div class="wnav"><button class="btn ghost small" data-wk="1" ${canOlder ? '' : 'disabled'} aria-label="Semana anterior">‹</button><b>${label}<small>${d0.getDate()}/${d0.getMonth() + 1} – ${d6.getDate()}/${d6.getMonth() + 1}</small></b><button class="btn ghost small" data-wk="-1" ${histOff ? '' : 'disabled'} aria-label="Semana siguiente">›</button></div>
+    ${seg('hm', [['tarea', 'Por tarea'], ['dia', 'Por día']], histMode)}
+    <div class="histbody">${body}</div>
+  </details></div></section>`;
+}
+function recapWeek() {
+  const now = new Date(), d = dow(now);
+  if (d === 6 && now.getHours() >= 20) return weekStart(Date.now());
+  if (d === 0) return weekStart(Date.now()) - 7 * DAY;
+  return null;
+}
+function viewRecap() {
+  const ws = recapWeek(); if (ws === null) return '';
+  const wk = ymd(new Date(ws)); if (store.get('balanza-recap') === wk) return '';
+  const list = weekLog(ws); if (!list.length) return '';
+  const sums = weekSums(ws), T = sums.x + sums.y, px = T ? Math.round(sums.x / T * 100) : 0, tasks = byTask(list);
+  const topFor = w => tasks.filter(r => r[w] > 0).sort((a, b) => b[w] - a[w]).slice(0, 3).map(r => `${esc(r.n)} <b>${fmt(r[w])}</b> <small>(${vez(r['c' + w])})</small>`);
+  const e = earned(ws), cardsTxt = !e.length ? 'Esta semana nadie gana cartas de favor.' : e[0].r === 'equilibrio' ? '¡Semana equilibrada! Ganáis una carta de favor cada uno.' : `${esc(S.h[e[0].o])} gana ${e[0].n} carta${e[0].n > 1 ? 's' : ''} de favor.`;
+  const d0 = new Date(ws), d6 = addDays(d0, 6);
+  return `<section class="band" style="padding-bottom:0"><div class="wrap"><div class="recap">
+    <span class="glabel">Resumen de la semana · ${d0.getDate()}/${d0.getMonth() + 1} – ${d6.getDate()}/${d6.getMonth() + 1}</span>
+    <div class="split"><span class="big" style="color:var(--x);font-size:34px">${esc(S.h.x)} ${fmt(sums.x)}</span><span class="big" style="color:var(--y);font-size:34px">${esc(S.h.y)} ${fmt(sums.y)}</span></div>
+    <div class="bar"><span style="width:${px}%;background:var(--x)"></span><span style="flex:1;background:var(--y)"></span><i class="mark" style="left:calc(${S.h.target}% - 1px)"></i></div>
+    <p class="help" style="margin:4px 0 12px">${px}% / ${100 - px}% · objetivo ${S.h.target}% / ${100 - S.h.target}%</p>
+    <div class="people">${['x', 'y'].map(w => `<div><h3 style="color:${col(w)}">Lo que más hizo ${esc(S.h[w])}</h3><ul class="rtop">${topFor(w).map(x => `<li>${x}</li>`).join('') || '<li class="help">Nada esta semana</li>'}</ul></div>`).join('')}</div>
+    <p class="preview" style="margin:12px 0">${cardsTxt}</p>
+    <div class="row2"><button class="btn" data-act="recapopen" data-off="${Math.round((weekStart(Date.now()) - ws) / (7 * DAY))}">Ver tarea a tarea</button><button class="btn ghost" data-act="recapclose" data-wkk="${wk}">Cerrar</button></div>
+  </div></div></section>`;
+}
+
 // ---- pantallas ----
 function viewWelcome() {
   return `<div class="welcome"><div class="box">
@@ -591,7 +654,6 @@ function viewMain() {
   const ws = new Date(weekStart(Date.now()));
   const cm = r.x.c + r.y.c, cx = cm ? Math.round(r.x.c / cm * 100) : null;
   const brain = cm ? (r.x.c >= r.y.c ? 'x' : 'y') : null;
-  const recent = S.log.slice(-15).reverse();
   return `${installBar()}
   <section class="band hero"><div class="wrap">
     <div class="top"><div><h1>La balanza de casa</h1><div class="sub">Semana del ${ws.getDate()}/${ws.getMonth() + 1} · objetivo ${esc(S.h.x)} ${T}% · ${esc(S.h.y)} ${100 - T}%</div></div>
@@ -607,6 +669,7 @@ function viewMain() {
       <div class="sync">Actualizado ${new Date(lastSync).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</div>
     </div></div>
   </div></section>
+  ${viewRecap()}
   <section class="band housetoday"><div class="wrap"><h2>La casa hoy</h2><div class="games">${viewPet()}${viewCursed(cursed())}</div></div></section>
   ${viewAgenda()}
   ${viewRoutine()}
@@ -632,10 +695,7 @@ function viewMain() {
     </div>
   </div></section>
   ${viewCards()}
-  <section class="band" style="padding-top:0"><div class="wrap">
-    <h2>Lo último</h2>
-    ${recent.length ? `<ul class="hist">${recent.map(e => `<li><span class="who" style="background:${e.who === 'xy' ? 'linear-gradient(90deg,var(--x) 50%,var(--y) 50%)' : col(e.who)}"></span><span class="what"><b>${N(e.who)}</b> · ${esc(e.n)} · ${e.id === 'tmp' ? e.m + ' min' : `<button class="minbtn" data-editm="${esc(e.id)}" aria-label="Cambiar minutos">${e.m} min</button>`}${e.g === 'maldita' ? ' · <span class="tagm">×2 maldita</span>' : e.g === 'favor' ? ' · <span class="tagm fav">favor</span>' : e.g === 'auto' ? ' · <span class="tagm auto">automática</span>' : ''}</span><time>${new Date(e.t).toLocaleDateString('es', {weekday: 'short'})} ${new Date(e.t).toLocaleTimeString('es', {hour: '2-digit', minute: '2-digit'})}</time>${e.g === 'auto' && e.s ? `<button class="x" data-skip="${esc(e.s)}" data-d="${esc(e.d)}">No se hizo</button>` : `<button class="x" data-del="${esc(e.id)}">Deshacer</button>`}</li>`).join('')}</ul>` : '<p class="note">Aún no hay nada apuntado.</p>'}
-  </div></section>
+  ${viewHistory()}
   <section class="band" style="padding-top:0"><div class="wrap"><button class="btn ghost" data-act="settings" style="width:100%">Ajustes</button></div></section>
   ${me ? '' : `<div class="modal"><div><h2>¿Quién eres?</h2><p class="note">Se recuerda en este móvil. Puedes cambiarlo arriba.</p><div class="row2" style="margin-top:18px"><button class="btn" style="background:var(--x)" data-me="x">${esc(S.h.x)}</button><button class="btn" style="background:var(--y)" data-me="y">${esc(S.h.y)}</button></div></div></div>`}`;
 }
@@ -705,7 +765,7 @@ async function copy() { try { await navigator.clipboard.writeText(inviteLink());
 // ---- eventos ----
 root.addEventListener('click', e => {
   if (e.target.classList && e.target.classList.contains('sheetwrap')) { sheet = null; render(); return; }
-  const t = e.target.closest('[data-adone],[data-aswap],[data-rrm],[data-pick],[data-step],[data-editm],[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
+  const t = e.target.closest('[data-wk],[data-adone],[data-aswap],[data-rrm],[data-pick],[data-step],[data-editm],[data-t],[data-del],[data-rm],[data-me],[data-act],[data-done],[data-rms],[data-ics],[data-target],[data-use],[data-donecard],[data-skip]');
   if (!t) return;
   const act = t.dataset.act;
   if (t.dataset.done) {
@@ -773,6 +833,9 @@ root.addEventListener('click', e => {
     let i = 0; const iv = setInterval(() => { out.textContent = S.h[i++ % 2 ? 'y' : 'x']; if (i > 12) { clearInterval(iv); rollText = `Le toca a ${N(pick)}`; out.innerHTML = rollText; } }, 90);
     return;
   }
+  if (t.dataset.wk) { histOff = Math.max(0, Math.min(9, histOff + +t.dataset.wk)); histOpen = true; render(); return; }
+  if (act === 'recapopen') { histOff = +t.dataset.off || 0; histMode = 'tarea'; histOpen = true; render(); const h = document.getElementById('histd'); if (h) h.scrollIntoView({behavior: reduced() ? 'auto' : 'smooth', block: 'start'}); return; }
+  if (act === 'recapclose') { store.set('balanza-recap', t.dataset.wkk); render(); return; }
   if (t.dataset.adone) { if (!me) { render(); return; } const a = S.asg.find(x => x.id === t.dataset.adone), r = a && rById(a.r); if (r) { sheet = {type: 'asg', id: a.id, m: r.m, base: r.m, joint: false}; render(); } return; }
   if (t.dataset.aswap) { const a = S.asg.find(x => x.id === t.dataset.aswap); if (!a) return; a.who = a.who === 'x' ? 'y' : 'x'; render(); mutate('set_assignment_who', {p_key: KEY, p_id: a.id, p_who: a.who}, 'Ahora le toca a ' + S.h[a.who]); return; }
   if (t.dataset.rrm) { S.routine = S.routine.filter(x => x.id !== t.dataset.rrm); render(); (async () => { try { await rpc('remove_routine', {p_key: KEY, p_id: t.dataset.rrm}); ping(); toast('Quitada de la rutina'); } catch (er) { toast('No se ha guardado. ¿Hay conexión?'); } load(); })(); return; }
@@ -796,10 +859,11 @@ root.addEventListener('click', e => {
   if (t.dataset.del && t.dataset.del !== 'tmp') { S.log = S.log.filter(x => x.id !== t.dataset.del); render(); mutate('delete_log', {p_key: KEY, p_id: t.dataset.del}, 'Deshecho'); return; }
   if (t.dataset.rm) { S.tasks = S.tasks.filter(x => x.id !== t.dataset.rm); render(); mutate('remove_task', {p_key: KEY, p_id: t.dataset.rm}); return; }
 });
-root.addEventListener('toggle', e => { const d = e.target; if (d.classList && d.classList.contains('tcat') && openCats) { if (d.open) openCats.add(d.dataset.cat); else openCats.delete(d.dataset.cat); } }, true);
+root.addEventListener('toggle', e => { const d = e.target; if (d.id === 'histd') histOpen = d.open; if (d.classList && d.classList.contains('tcat') && openCats) { if (d.open) openCats.add(d.dataset.cat); else openCats.delete(d.dataset.cat); } }, true);
 root.addEventListener('change', e => {
   if (e.target.id === 'tog') together = e.target.checked;
   if (e.target.name === 'sm') { const c = e.target.value === 'cada'; document.getElementById('sdays').hidden = c; document.getElementById('severyL').hidden = !c; }
+  if (e.target.name === 'hm') { histMode = e.target.value; histOpen = true; render(); return; }
   if (e.target.name === 'rf') { routineFilter = e.target.value; render(); return; }
   if (e.target.name === 'rfq') { const l = document.getElementById('rvL'); if (l) l.hidden = e.target.value !== 'semana'; return; }
   if (e.target.dataset.rtm) { const r = rById(e.target.dataset.rtm); if (r) r.m = +e.target.value; render(); mutate('set_routine', {p_key: KEY, p_id: e.target.dataset.rtm, p_m: +e.target.value, p_pref_who: null, p_pref: null}, 'Guardado'); return; }

@@ -79,7 +79,7 @@ function stats() {
   for (const w of ['x', 'y']) {
     const days = new Set(S.log.filter(e => e.who === w || e.who === 'xy').map(e => dayKey(e.t)));
     let s = 0; const d = new Date(); if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
-    while (days.has(dayKey(d))) { s++; d.setDate(d.getDate() - 1); }
+    while (days.has(dayKey(d)) || onVac(d)) { if (days.has(dayKey(d))) s++; d.setDate(d.getDate() - 1); } // las vacaciones no rompen la racha
     r[w].streak = s; r[w].lvl = Math.min(LEVELS.length - 1, Math.floor(r[w].all / 600));
   }
   const T = r.x.m + r.y.m; r.T = T; r.sx = T ? r.x.m / T : null;
@@ -96,12 +96,26 @@ const dow = d => (d.getDay() + 6) % 7;
 const dayOnly = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const daysBetween = (a, b) => Math.round((dayOnly(b) - dayOnly(a)) / 864e5);
+// ---- vacaciones: {a: primer día, b: último día fuera o null} ----
+const vacAt = d => { const k = ymd(d); return (S.vac || []).find(v => v.a <= k && (!v.b || v.b >= k)); };
+const onVac = d => !!vacAt(d);
+const vacNext = () => { const k = ymd(new Date()); return (S.vac || []).find(v => !v.b || v.b >= k); }; // la actual o la próxima
+const parseDay = k => new Date(k + 'T00:00:00');
+const dayTxt = k => { const d = parseDay(k); return `${DOWL[dow(d)]} ${d.getDate()}/${d.getMonth() + 1}`; };
+const freeDays = (ws, from = 0) => { let n = 0; for (let i = from; i < 7; i++) if (!onVac(addDays(new Date(ws), i))) n++; return n; };
+function homeDays(t) { // días pasados desde t sin contar los de vacaciones
+  let n = Math.floor((Date.now() - t) / 864e5);
+  for (let d = dayOnly(new Date()), a = addDays(dayOnly(new Date(t)), 1); d >= a; d = addDays(d, -1)) if (onVac(d)) n--;
+  return Math.max(0, n);
+}
 const schedLogs = s => S.log.filter(e => e.s === s.id);
 const skippedOn = (s, d) => (S.skips || []).some(k => k.s === s.id && k.d === ymd(d));
 const doneOn = (s, d) => S.log.find(e => e.s === s.id && e.d === ymd(d));
 function nextDue(s) { // solo modo 'cada'
   const ls = schedLogs(s); const last = ls.length ? ls[ls.length - 1] : null;
-  return last ? addDays(new Date(last.d + 'T00:00:00'), s.every) : dayOnly(new Date(s.c));
+  let due = last ? addDays(new Date(last.d + 'T00:00:00'), s.every) : dayOnly(new Date(s.c)), v;
+  while ((v = vacAt(due)) && v.b) due = addDays(parseDay(v.b), 1); // si tocaba estando fuera, toca al volver
+  return due;
 }
 function ownerOn(s, d) {
   if (s.owner !== 'alt') return s.owner;
@@ -112,6 +126,7 @@ function ownerOn(s, d) {
 }
 function agendaFor(d) {
   const today = dayOnly(new Date()), isToday = ymd(d) === ymd(today), out = [];
+  if (onVac(d)) return out;
   for (const s of S.sched || []) {
     if (s.mode === 'dias' && s.days.includes(dow(d))) out.push({s, due: d});
     if (s.mode === 'cada') { const due = nextDue(s); if (isToday ? due <= d || doneOn(s, d) : ymd(due) === ymd(d)) out.push({s, due, late: isToday && due < d}); }
@@ -132,7 +147,7 @@ function icsFor(who) {
   const t = s => s.replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, '\\n');
   let n = 0;
   for (let i = 0; i < 91; i++) {
-    const d = addDays(today, i);
+    const d = addDays(today, i); if (onVac(d)) continue;
     for (const s of S.sched || []) {
       if (s.mode !== 'dias' || !s.days.includes(dow(d))) continue;
       const o = ownerOn(s, d); if (!(o === who || o === 'xy')) continue;
@@ -157,11 +172,12 @@ function viewAgendaDay(label, d, items) {
     const status = auto ? '<small>Marcada sola al pasar la hora</small>' : sk ? '<small class="err">No se hizo: márcala cuando esté</small>' : late ? '<small class="err">Con retraso</small>' : '';
     const btn = !isToday ? '' : auto ? `<button class="x" data-skip="${esc(s.id)}">No se hizo</button>` : dn ? `<button class="x" data-del="${esc(dn.id)}">Deshacer</button>` : `<button class="btn small" data-done="${esc(s.id)}">Hecho</button>`;
     return `<li class="${dn ? 'done' : ''}"><span class="hr">${esc(s.time)}</span><span class="what"><b>${esc(s.n)}</b>${s.note ? `<small>${esc(s.note)}</small>` : ''}${status}${chip}</span>${btn}</li>`;
-  }).join('')}</ul>` : `<p class="note">${isToday ? 'Nada programado. Día libre de basuras.' : 'Nada programado.'}</p>`}</div>`;
+  }).join('')}</ul>` : `<p class="note">${onVac(d) ? 'De vacaciones.' : isToday ? 'Nada programado. Día libre de basuras.' : 'Nada programado.'}</p>`}</div>`;
 }
 function viewAgenda() {
   const today = dayOnly(new Date()), tom = addDays(today, 1);
   const hasSched = (S.sched || []).length;
+  if (onVac(today) && (onVac(tom) || !hasSched)) return '';
   return `<section class="band agenda"><div class="wrap">
     <h2>Toca hoy</h2>
     ${hasSched ? `<div class="days">${viewAgendaDay('Hoy', today, agendaFor(today))}${viewAgendaDay('Mañana', tom, agendaFor(tom))}</div>`
@@ -193,6 +209,8 @@ function viewSettings() {
       <p class="tvbig" id="tv"><span style="color:var(--x)">${esc(S.h.x)} ${T}%</span> · <span style="color:var(--y)">${esc(S.h.y)} ${100 - T}%</span></p>
       <input type="range" id="tg" min="20" max="80" step="5" value="${T}" aria-label="Porcentaje de ${esc(S.h.x)}">
       <div class="presets">${[50, 60, 70].map(v => `<button class="btn ghost ${v === T ? 'on' : ''}" data-target="${v}">${v} / ${100 - v}</button>`).join('')}</div></div>
+
+    ${viewVacationSettings()}
 
     <div class="scard"><h2>La mascota</h2>
       <p class="help">Vive en «La casa hoy». Se pone contenta si la casa va al día y triste si se pasa la hora de la basura, hay una tarea maldita muy vieja o la balanza se descompensa.</p>
@@ -276,6 +294,7 @@ function scale(mx, my, diff, nx, ny) {
   ${pan('x')}${pan('y')}</svg>`;
 }
 function verdict(r) {
+  if (!r.T && onVac(new Date())) return 'La balanza también descansa. ¡Buenas vacaciones!';
   if (!r.T) return 'La balanza está vacía. Apuntad la primera tarea y empieza el juego.';
   const d = Math.round(r.dx);
   if (Math.abs(d) < 15) return 'Equilibrio casi perfecto. Así da gusto.';
@@ -287,18 +306,20 @@ function verdict(r) {
 // ---- juegos: tarea maldita, cartas de favor, mascota ----
 const DAY = 864e5;
 function cursed() {
-  const now = Date.now(), houseAge = S.h.c ? Math.floor((now - S.h.c) / DAY) : 0;
+  if (onVac(new Date())) return null;
+  const houseAge = S.h.c ? homeDays(S.h.c) : 0;
   let best = null;
   for (const t of S.tasks) {
     if (t.m < 15) continue;
     let last = null; for (let i = S.log.length - 1; i >= 0; i--) if (S.log[i].n === t.n && !S.log[i].s) { last = S.log[i]; break; }
-    const never = !last, age = never ? houseAge : Math.floor((now - last.t) / DAY);
+    const never = !last, age = never ? houseAge : homeDays(last.t);
     if (age < 4) continue;
     if (!best || age > best.age || (age === best.age && t.m > best.t.m)) best = {t, age, never};
   }
   return best;
 }
 function viewCursed(c) {
+  if (onVac(new Date())) return `<div class="game cursed calm"><span class="glabel">La tarea maldita</span><p class="gbig">De vacaciones</p><p class="help">La maldición también descansa: estos días no cuentan.</p></div>`;
   if (!c) return `<div class="game cursed calm"><span class="glabel">La tarea maldita</span><p class="gbig">Ninguna</p><p class="help">Todas las tareas se han hecho en los últimos días. La maldición duerme.</p></div>`;
   return `<div class="game cursed"><span class="glabel">La tarea maldita</span>
     <p class="gbig">${esc(c.t.n)}</p>
@@ -311,6 +332,7 @@ function weekSums(ws) {
   return r;
 }
 function earned(ws) {
+  if (freeDays(ws) < 4) return []; // semana casi entera de vacaciones: sin cartas
   const s = weekSums(ws), T = s.x + s.y; if (T < 60) return [];
   const dx = s.x - T * S.h.target / 100;
   if (Math.abs(dx) < 15 && T >= 120) return [{o: 'x', n: 1, r: 'equilibrio'}, {o: 'y', n: 1, r: 'equilibrio'}];
@@ -348,7 +370,7 @@ function viewFavors() {
 function viewCards() {
   const cards = S.cards || [], live = cards.filter(c => !c.u), used = cards.filter(c => c.u).sort((a, b) => b.u - a.u).slice(0, 4);
   const now = earned(weekStart(Date.now()));
-  const preview = now.length ? (now[0].r === 'equilibrio' ? 'Si la semana acabara ahora, ganaríais <b>una carta cada uno</b> por ir equilibrados.' : `Si la semana acabara ahora, <b>${esc(S.h[now[0].o])}</b> ganaría <b>${now[0].n} carta${now[0].n > 1 ? 's' : ''}</b>.`) : 'Si la semana acabara ahora, nadie ganaría cartas.';
+  const preview = freeDays(weekStart(Date.now())) < 4 ? 'Esta semana estáis casi toda de vacaciones: no se reparten cartas.' : now.length ? (now[0].r === 'equilibrio' ? 'Si la semana acabara ahora, ganaríais <b>una carta cada uno</b> por ir equilibrados.' : `Si la semana acabara ahora, <b>${esc(S.h[now[0].o])}</b> ganaría <b>${now[0].n} carta${now[0].n > 1 ? 's' : ''}</b>.`) : 'Si la semana acabara ahora, nadie ganaría cartas.';
   return `<section class="band" style="padding-top:0"><div class="wrap">
     <h2>Cartas de favor</h2>
     <p class="help">Quien hace más de su parte en una semana gana una carta por cada hora de más (máximo 3). Si la semana acaba equilibrada, ganáis una cada uno. Se reparten los lunes. Al usar una carta, la otra persona tiene un favor pendiente; cuando lo cumple, pulsa «Cumplido» y los minutos del favor le suman en la balanza.</p>
@@ -362,18 +384,19 @@ function viewCards() {
 function mood() {
   const today = dayOnly(new Date()), now = new Date(), reasons = [];
   let score = 100;
+  if (onVac(today)) return {score, lvl: 'feliz', reasons};
   for (const {s, late} of agendaFor(today)) {
     if (doneOn(s, today)) continue;
     const [hh, mm] = s.time.split(':').map(Number), due = new Date(today); due.setHours(hh, mm);
     if (late || skippedOn(s, today) || (s.mode === 'dias' && now > due && Date.now() - lastSync > 15 * 60e3)) { score -= 25; reasons.push(`Se ha pasado la hora de «${s.n}»`); }
   }
   const c = cursed(); if (c && c.age >= 7) { score -= 15; reasons.push(`Nadie hace «${c.t.n}» desde hace ${c.age} días`); }
-  for (const f of pendingFavors()) { const d = Math.floor((Date.now() - f.u) / DAY); if (d >= 3) { score -= 15; reasons.push(`«${f.kind}» lleva ${d} días sin cumplirse`); break; } }
+  for (const f of pendingFavors()) { const d = homeDays(f.u); if (d >= 3) { score -= 15; reasons.push(`«${f.kind}» lleva ${d} días sin cumplirse`); break; } }
   const r = stats(); if (r.T >= 60 && Math.abs(r.dx) > 120) { score -= 20; reasons.push('La balanza está muy descompensada'); }
-  { const yd = ymd(addDays(today, -1)); const missed = (S.asg || []).filter(a => a.day === yd && !asgLog(a) && rById(a.r));
+  { const yd = ymd(addDays(today, -1)); const missed = onVac(addDays(today, -1)) ? [] : (S.asg || []).filter(a => a.day === yd && !asgLog(a) && rById(a.r));
     if (missed.length) { score -= Math.min(24, missed.length * 8); reasons.push(`Ayer se quedó sin hacer «${rById(missed[0].r).n}»`); } }
   const lastT = S.log.length ? S.log[S.log.length - 1].t : 0;
-  if (Date.now() - lastT > 2 * DAY) { score -= 15; reasons.push('Hace dos días que no apuntáis nada'); }
+  if (Date.now() - lastT > 2 * DAY && (!lastT || homeDays(lastT) >= 2)) { score -= 15; reasons.push('Hace dos días que no apuntáis nada'); }
   if (S.log.filter(e => e.t >= today.getTime()).length >= 3) score += 10;
   score = Math.max(0, Math.min(100, score));
   const lvl = score >= 80 ? 'feliz' : score >= 55 ? 'tranquilo' : score >= 30 ? 'triste' : 'enfadado';
@@ -382,7 +405,7 @@ function mood() {
 const MOOD_TXT = {feliz: 'Feliz', tranquilo: 'Tranquilo', triste: 'Triste', enfadado: 'Enfurruñado'};
 const HAPPY = ['¡Qué gusto de casa!', 'Todo en orden. Ronroneo.', 'Me encanta vivir aquí.', 'Casa limpia, siesta larga.'];
 function viewPet() {
-  const m = mood(), say = m.reasons.length && m.lvl !== 'feliz' ? m.reasons[0] + '…' : HAPPY[new Date().getDate() % HAPPY.length];
+  const m = mood(), say = onVac(new Date()) ? 'De vacaciones. Aquí todo tranquilo, yo vigilo la casa.' : m.reasons.length && m.lvl !== 'feliz' ? m.reasons[0] + '…' : HAPPY[new Date().getDate() % HAPPY.length];
   return `<div class="game petcard"><div class="petfig" data-act="pet"><img class="pet ${m.lvl}" src="mochi-${m.lvl}.webp" width="400" height="400" alt="${esc(S.h.pet || 'Mochi')}, ${MOOD_TXT[m.lvl].toLowerCase()}"><span class="hearts" id="hearts"></span></div>
     <div><span class="glabel">${esc(S.h.pet || 'Mochi')} está ${MOOD_TXT[m.lvl].toLowerCase()}</span>
     <p class="bubble">${esc(say)}</p>
@@ -405,19 +428,20 @@ const rById = id => (S.routine || []).find(r => r.id === id);
 const asgLog = a => S.log.find(e => e.a === a.id);
 let routineFilter = null, planning = {};
 function planWeek(ws, fromIdx) {
-  const wk = ymd(new Date(ws)), asg = S.asg || [], occ = [];
+  const wk = ymd(new Date(ws)), asg = S.asg || [], occ = [], home = freeDays(ws);
   const doneHere = asg.filter(a => a.w === wk && asgLog(a));
   const prevWeeks = n => { const out = new Set(); for (let i = 1; i <= n; i++) out.add(ymd(new Date(ws - i * 7 * DAY))); return out; };
   for (const r of S.routine || []) {
     const doneR = doneHere.filter(a => a.r === r.id);
     if (r.freq === 'dia') {
-      for (let i = fromIdx; i < 7; i++) { const d = ymd(addDays(new Date(ws), i)); if (!doneR.some(a => a.day === d)) occ.push({r, day: d}); }
+      for (let i = fromIdx; i < 7; i++) { const d = ymd(addDays(new Date(ws), i)); if (!onVac(parseDay(d)) && !doneR.some(a => a.day === d)) occ.push({r, day: d}); }
       continue;
     }
     let need = 1;
     if (r.freq === 'semana') need = fromIdx > 0 && !asg.some(a => a.w !== wk) ? Math.max(1, Math.round(r.veces * (7 - fromIdx) / 7)) : r.veces; // la primera semana, empezada a mitad, lleva menos
     if (r.freq === '2semanas' && asg.some(a => a.r === r.id && prevWeeks(1).has(a.w))) need = 0;
     if (r.freq === 'mes' && asg.some(a => a.r === r.id && prevWeeks(3).has(a.w))) need = 0;
+    if (home < 7) need = home < 3 || !freeDays(ws, fromIdx) ? 0 : Math.min(need, Math.max(1, Math.round(r.veces * home / 7))); // semana con vacaciones: solo lo que cabe en los días en casa
     need -= doneR.length;
     for (let i = 0; i < need; i++) occ.push({r, day: null});
   }
@@ -426,7 +450,7 @@ function planWeek(ws, fromIdx) {
   let lx = done.x, ly = done.y;
   const pT = prev.x + prev.y; if (pT >= 60) { const dx = prev.x - pT * t; if (dx > 0) lx += dx * 0.5; else ly += -dx * 0.5; }
   for (let i = fromIdx; i < 7; i++) {
-    const d = addDays(new Date(ws), i);
+    const d = addDays(new Date(ws), i); if (onVac(d)) continue;
     for (const s of S.sched || []) if (s.mode === 'dias' && s.days.includes(dow(d)) && !doneOn(s, d)) { const o = ownerOn(s, d); if (o === 'x' || o === 'xy') lx += s.m; if (o === 'y' || o === 'xy') ly += s.m; }
   }
   occ.sort((a, b) => b.r.m - a.r.m || a.r.n.localeCompare(b.r.n) || String(a.day).localeCompare(String(b.day)));
@@ -449,15 +473,52 @@ async function ensurePlan() {
   if (!S || !(S.routine || []).length) return;
   const ws = weekStart(Date.now()), wk = ymd(new Date(ws));
   if ((S.asg || []).some(a => a.w === wk) || planning[wk]) return;
-  planning[wk] = true;
   const fromIdx = dow(new Date());
-  try { await rpc('save_plan', {p_key: KEY, p_week: wk, p_items: planWeek(ws, fromIdx), p_replace: false}); ping(); await load(); } catch (e) { planning[wk] = false; }
+  if (!freeDays(ws, fromIdx)) return; // lo que queda de semana es todo vacaciones
+  planning[wk] = true;
+  const items = planWeek(ws, fromIdx);
+  if (!items.length) { planning[wk] = 'vacia'; render(); return; }
+  try { await rpc('save_plan', {p_key: KEY, p_week: wk, p_items: items, p_replace: false}); ping(); await load(); } catch (e) { planning[wk] = false; }
 }
 async function replan(msg) {
   const ws = weekStart(Date.now()), wk = ymd(new Date(ws));
   try { await rpc('save_plan', {p_key: KEY, p_week: wk, p_items: planWeek(ws, dow(new Date())), p_replace: true}); ping(); if (msg) toast(msg); }
   catch (e) { toast('No se ha podido repartir. ¿Hay conexión?'); }
   await load();
+}
+// ---- modo vacaciones: pantallas y acciones ----
+const vacRange = v => v.b ? (v.a === v.b ? `el ${dayTxt(v.a)}` : `del ${dayTxt(v.a)} al ${dayTxt(v.b)}`) : `desde el ${dayTxt(v.a)}`;
+function viewVacation() {
+  const v = vacNext(); if (!v) return '';
+  const active = onVac(new Date());
+  return `<div class="vac">
+    <div><span class="glabel">${active ? 'Modo vacaciones' : 'Vacaciones a la vista'}</span>
+    <p>${active ? `${v.b ? `Hasta el ${dayTxt(v.b)}, incluido.` : 'Hasta que aviséis de que habéis vuelto.'} Basura, rutina, rachas y tarea maldita están en pausa.` : `${vacRange(v).replace(/^./, c => c.toUpperCase())}. Esos días no os tocará nada.`}</p></div>
+    <div class="vacbtns">${active ? '<button class="btn" data-act="vacend">Ya hemos vuelto</button>' : ''}<button class="btn ghost" data-act="vacedit">Cambiar</button></div>
+  </div>`;
+}
+function viewVacationSettings() {
+  if (!S.vac) return ''; // el servidor aún no tiene las vacaciones
+  const v = vacNext(), active = v && onVac(new Date()), today = ymd(new Date());
+  return `<div class="scard" id="vacset"><h2>Modo vacaciones</h2>
+      <p class="help">Para cuando os vais los dos. Mientras dura no toca la basura ni la rutina, nada se marca solo, no se rompen las rachas y la tarea maldita no envejece. Lo que apuntéis a mano sí cuenta.</p>
+      ${v ? `<p class="preview">${active ? 'Activado' : 'Programado'}: ${vacRange(v)}${v.b ? '' : ', sin fecha de vuelta'}.</p>` : ''}
+      <form id="vacf" class="stack-form">
+        <div class="row2">${active ? '' : `<label><span>Primer día fuera</span><input id="va" type="date" min="${today}" value="${v ? v.a : today}" required></label>`}
+        <label><span>Último día fuera</span><input id="vb" type="date" min="${today}" value="${v && v.b || ''}"></label></div>
+        <p class="help" style="margin:0">Si no sabéis cuándo volvéis, dejad vacío el último día y pulsad «Ya hemos vuelto» al llegar.</p>
+        <button class="btn">${v ? 'Guardar fechas' : 'Activar vacaciones'}</button>
+        ${v ? `<button type="button" class="btn ghost" data-act="vacend">${active ? 'Ya hemos vuelto' : 'Cancelar vacaciones'}</button>` : ''}
+      </form></div>`;
+}
+async function vacation(fn, args, msg) {
+  const ws = weekStart(Date.now()), left = () => { let k = ''; for (let i = dow(new Date()); i < 7; i++) k += onVac(addDays(new Date(ws), i)) ? 'v' : 'c'; return k; }, before = left();
+  try { await rpc(fn, {p_key: KEY, p_today: ymd(new Date()), ...args}); }
+  catch (e) { toast(/fechas_invalidas/.test(e.message) ? 'Esas fechas no cuadran' : 'No se ha guardado. ¿Hay conexión?'); return; }
+  planning = {};
+  try { S = await rpc('get_state', {p_key: KEY}); } catch (e) {}
+  if ((S.routine || []).length && left() !== before) await replan(msg); // si cambia esta semana, se reparte de nuevo con los días en casa
+  else { ping(); toast(msg); await load(); }
 }
 function asgRow(a, today) {
   const r = rById(a.r); if (!r) return '';
@@ -470,11 +531,12 @@ function asgRow(a, today) {
 }
 function viewRoutine() {
   if (!S.routine) return ''; // el servidor aún no tiene la rutina
+  if (onVac(new Date())) return '';
   if (!(S.routine || []).length) return `<section class="band" style="padding-top:0"><div class="wrap"><h2>Rutina de la semana</h2>
     <div class="pc"><p style="margin:0 0 12px"><b>Todavía no tenéis rutina.</b> La app reparte cada lunes las tareas de la semana entre los dos, según vuestro objetivo y lo que odia cada uno.</p>
     <button class="btn" data-act="rtpl">Empezar con la rutina básica</button><p class="help" style="margin:10px 0 0">Luego la cambiáis en Ajustes → Rutina de limpieza.</p></div></div></section>`;
   const today = ymd(new Date()), wk = wkOf(Date.now());
-  const all = (S.asg || []).filter(a => a.w === wk && rById(a.r));
+  const all = (S.asg || []).filter(a => a.w === wk && rById(a.r) && (asgLog(a) || !a.day || !onVac(parseDay(a.day))));
   const f = routineFilter || (me ? 'mio' : 'todo');
   const vis = all.filter(a => f === 'todo' || a.who === me || (asgLog(a) && asgLog(a).who === me));
   const done = all.filter(a => asgLog(a)).length;
@@ -486,7 +548,7 @@ function viewRoutine() {
     <div class="bar-row"><h2 style="margin:0">Rutina de la semana</h2>${me ? seg('rf', [['mio', 'Lo mío'], ['todo', 'Todo']], f) : ''}</div>
     <div class="pc rsum"><div class="split"><span><b>${done}</b> de ${all.length} hechas</span><span class="help" style="margin:0">Reparto: <b style="color:var(--x)">${esc(S.h.x)} ${fmt(plan.x)}</b> · <b style="color:var(--y)">${esc(S.h.y)} ${fmt(plan.y)}</b></span></div>
       <div class="moodbar" style="margin-top:8px"><span style="width:${all.length ? Math.round(done / all.length * 100) : 0}%;background:var(--ink)"></span></div></div>
-    ${!all.length ? '<p class="help">Repartiendo la semana…</p>' : ''}
+    ${!all.length ? `<p class="help">${planning[wk] === 'vacia' ? 'Esta semana ya no toca nada. El lunes se reparte la siguiente.' : 'Repartiendo la semana…'}</p>` : ''}
     ${list('Hoy', hoy)}${list('Durante la semana', semana)}${list('Pendiente de días anteriores', atras)}
     ${futuras ? `<p class="help">Y ${futuras} tarea${futuras > 1 ? 's' : ''} diaria${futuras > 1 ? 's' : ''} más en los próximos días.</p>` : ''}
     ${all.length && !hoy.length && !semana.length && !atras.length ? `<p class="help">${f === 'mio' ? 'Nada pendiente para ti hoy. ¡A descansar!' : 'Nada pendiente hoy.'}</p>` : ''}
@@ -658,6 +720,7 @@ function viewMain() {
   <section class="band hero"><div class="wrap">
     <div class="top"><div><h1>La balanza de casa</h1><div class="sub">Semana del ${ws.getDate()}/${ws.getMonth() + 1} · objetivo ${esc(S.h.x)} ${T}% · ${esc(S.h.y)} ${100 - T}%</div></div>
     <div class="topbtns"><button class="me" data-act="who">${me ? `<i style="background:${col(me)}"></i>Soy ${esc(S.h[me])}` : 'Elige quién eres'}</button><button class="me" data-act="settings">Ajustes</button></div></div>
+    ${viewVacation()}
     <div class="stage"><div class="fig">${scale(r.x.m, r.y.m, r.sx === null ? 0 : r.sx * 100 - T, S.h.x, S.h.y)}</div>
     <div class="verdict">
       <div class="split"><span class="big" style="color:var(--x)">${px === null ? '–' : px + '%'}</span><span class="big">/</span><span class="big" style="color:var(--y)">${px === null ? '–' : 100 - px + '%'}</span></div>
@@ -799,6 +862,8 @@ root.addEventListener('click', e => {
   if (act === 'copy') { copy(); return; }
   if (act === 'go' || act === 'back') { go('main'); return; }
   if (act === 'settings') { go('settings'); return; }
+  if (act === 'vacedit') { go('settings'); const c = document.getElementById('vacset'); if (c) c.scrollIntoView({block: 'start'}); return; }
+  if (act === 'vacend') { const was = onVac(new Date()); t.disabled = true; vacation('end_vacation', {}, was ? '¡Bienvenidos a casa!' : 'Vacaciones canceladas').finally(() => { t.disabled = false; }); return; }
   if (t.dataset.skip) {
     const id = t.dataset.skip, d = t.dataset.d || ymd(new Date());
     S.log = S.log.filter(x => !(x.s === id && x.d === d)); (S.skips = S.skips || []).push({s: id, d}); render();
@@ -893,6 +958,12 @@ root.addEventListener('submit', async e => {
     if (!m) { toast('Ese enlace no parece válido'); return; }
     KEY = m[0]; store.set('balanza-casa', KEY); me = null; store.set('balanza-yo', null);
     history.replaceState(null, '', '?casa=' + KEY); screen = 'loading'; await load(); connectLive();
+  }
+  if (id === 'vacf') {
+    const a = document.getElementById('va') ? v('va') : null, b = v('vb') || null, had = !!vacNext();
+    if (b && b < (a || ymd(new Date()))) { toast('El último día no puede ser antes del primero'); return; }
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    await vacation('start_vacation', {p_from: a, p_to: b}, had ? 'Fechas guardadas' : 'Modo vacaciones listo'); btn.disabled = false;
   }
   if (id === 'pet') { S.h.pet = v('pn') || S.h.pet; render(); mutate('set_pet', {p_key: KEY, p_name: S.h.pet}, 'Nombre guardado'); }
   if (id === 'names') { S.h.x = v('nx') || S.h.x; S.h.y = v('ny') || S.h.y; render(); mutate('update_settings', {p_key: KEY, p_x: S.h.x, p_y: S.h.y, p_target: S.h.target}, 'Nombres guardados'); }
